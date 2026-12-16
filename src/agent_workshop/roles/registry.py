@@ -338,6 +338,14 @@ def _check_knowledge_path(root: Path, target: Path, *, index: bool = False) -> N
                     raise RolesError("knowledge.index_file must be a regular file.")
             elif not stat.S_ISDIR(info.st_mode):
                 raise RolesError("knowledge.path must be a directory.")
+            if os.name == "nt" and "~" in part:
+                # resolve() expands 8.3 names. Expand only the checked component
+                # under the same parent, without following a link in the suffix.
+                expanded = current.with_name(current.resolve(strict=True).name)
+                if not os.path.samestat(info, expanded.lstat()):
+                    raise RolesError("Knowledge path changed during validation.")
+                target = expanded / target.relative_to(current)
+                current = expanded
     except (OSError, ValueError) as exc:
         raise RolesError(f"Invalid knowledge path: {exc}") from exc
     _managed_path(root, target)

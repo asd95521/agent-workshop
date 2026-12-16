@@ -60,7 +60,7 @@ class TeamRunnerTests(unittest.TestCase):
     def setUp(self) -> None:
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(temporary.name).resolve()
         self.project = self.root / "project"
         self.project.mkdir()
         self.user = self.root / "user"

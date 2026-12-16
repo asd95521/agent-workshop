@@ -41,7 +41,7 @@ class RolesRegistryTests(unittest.TestCase):
     def setUp(self) -> None:
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(temporary.name).resolve()
         self.user = self.root / "user"
         self.project = self.root / "project"
         self.roots = {"user_root": self.user, "project_root": self.project}
@@ -625,6 +625,38 @@ class RolesRegistryTests(unittest.TestCase):
             self.assertNotIn(private, json.dumps(ctx))
         updated = update_role("helper", knowledge=[dict(source, path="local/manuals")], **self.roots)
         self.assertEqual(updated["knowledge"][0]["path"], "local/manuals")
+
+    @unittest.skipUnless(os.name == "nt", "Windows 8.3 paths")
+    def test_windows_short_knowledge_path_allows_directories_but_rejects_links(self) -> None:
+        import ctypes
+
+        manuals = self.root / "Reference manuals"
+        manuals.mkdir()
+        (manuals / "INDEX.md").write_text("Local index", encoding="utf-8")
+        short_name = ctypes.WinDLL("kernel32", use_last_error=True).GetShortPathNameW
+        short_name.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint)
+        short_name.restype = ctypes.c_uint
+        buffer = ctypes.create_unicode_buffer(32768)
+        size = short_name(str(manuals), buffer, len(buffer))
+        if not size:
+            raise ctypes.WinError(ctypes.get_last_error())
+        self.assertLess(size, len(buffer))
+        short = Path(buffer.value)
+        if short == manuals:
+            self.skipTest("Volume does not provide 8.3 names")
+        self.assertTrue(short.samefile(manuals))
+        source = {"name": "ref", "path": str(short), "summary": "Local reference",
+                  "index_file": "INDEX.md"}
+        create_role("reader", scope="user", user_root=self.user, knowledge=[source])
+        role = load_role("reader", user_root=self.user)
+        self.assertEqual(roles.role_to_dict(role)["knowledge"], [source])
+
+        outside = self.root / "outside"
+        outside.mkdir()
+        self._link_directory(manuals / "alias", outside)
+        with self.assertRaisesRegex(RolesError, "Linked knowledge"):
+            update_role("reader", scope="user", user_root=self.user,
+                        knowledge=[dict(source, path=str(short / "alias"))])
 
     def test_knowledge_rejects_absolute_project_paths_traversal_and_network_locations(self) -> None:
         source = {"name": "ref", "path": "docs", "summary": "Reference"}

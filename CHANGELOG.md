@@ -4,6 +4,7 @@ This file describes the source tree. Version numbers identify the code and plugi
 
 ## Unreleased
 
+- On Windows, role knowledge sources can use 8.3 directory names. Links and junctions are still rejected.
 - File scans decode UTF-8 incrementally and match complete lines. Long lines and the list of findings still need memory.
 - Studio reads the inbox once per snapshot so the first page and counts reflect the same records.
 - The MCP tool list describes which arguments each `role_session` action accepts. Clients no longer receive unconditional defaults for fields that are invalid during manual activation.

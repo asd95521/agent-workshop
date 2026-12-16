@@ -54,7 +54,7 @@ class RoleCliTests(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        root = Path(temp.name)
+        root = Path(temp.name).resolve()
         self.project = root / "project"
         self.state = root / "state"
         self.common = ["--project", str(self.project), "--user-dir", str(root / "user")]
