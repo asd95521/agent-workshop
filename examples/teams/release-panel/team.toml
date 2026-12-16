@@ -1,0 +1,11 @@
+name = "release-panel"
+description = "Review the API contract and the upgrade instructions independently."
+kind = "panel"
+members = ["api-reviewer", "release-editor"]
+sandbox = "read-only"
+max_rounds = 1
+conflict_crosscheck = true
+
+[activation]
+mode = "suggest"
+keywords = ["release readiness", "发布评审"]

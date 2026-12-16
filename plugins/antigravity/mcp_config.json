@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "agent-workshop": {
+      "command": "agent-workshop",
+      "args": ["mcp", "serve"]
+    }
+  }
+}

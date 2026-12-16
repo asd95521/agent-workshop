@@ -1,0 +1,24 @@
+{
+  "name": "agent-workshop",
+  "version": "1.0.2",
+  "description": "在 Studio 里为项目配置评审专员，查看推荐理由和分支检查报告。",
+  "author": {
+    "name": "Agent Workshop contributors"
+  },
+  "license": "MIT",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Agent Workshop",
+    "shortDescription": "配置评审专员，定时检查 Git 分支",
+    "longDescription": "在 Agent Workshop Studio 里配置专员和编队。路由历史会列出哪些规则匹配了，最后推荐了谁。你也可以单独试测 [activation] 规则，不会写入历史。自动激活已关闭，只显示推荐和理由，不主动询问是否启动。专员的纠错记录可以整理，整理前可预览，之后可回滚。定时检查 Git 分支的报告会发到收件箱，只有你确认后才合入所选分支。",
+    "developerName": "Agent Workshop contributors",
+    "category": "Productivity",
+    "capabilities": ["Read", "Write"],
+    "defaultPrompt": [
+      "这个项目有哪些专员、编队和定时任务？只列出来，不改文件。",
+      "打开 Agent Workshop Studio，看看这个项目最近推荐了哪些专员。",
+      "帮我看一下收件箱里未读的分支检查报告。哪些改动需要复核？先不要合并。"
+    ]
+  }
+}

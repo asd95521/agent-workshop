@@ -1,0 +1,30 @@
+job_id = "release-watch"
+name = "Release branch review"
+description = "Inspect release branches against main on weekday mornings."
+
+[schedule]
+cron = "0 9 * * 1-5"
+timezone = "UTC"
+enabled = false
+
+[source]
+kind = "git-branches"
+repo = "."
+base_branch = "main"
+remote = "origin"
+watch_branches = ["release/*"]
+fetch = false
+max_branches = 5
+
+[assignee]
+target_type = "team"
+name = "release-panel"
+
+[policy]
+merge_mode = "isolate-only"
+require_clean_base = true
+
+[notify]
+antigravity_conversation = false
+inbox = true
+desktop_alert = false

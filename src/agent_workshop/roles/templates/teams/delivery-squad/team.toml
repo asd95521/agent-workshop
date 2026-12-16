@@ -1,0 +1,25 @@
+name = "delivery-squad"
+description = "Coordinates assignments and completed work through shared records."
+kind = "squad"
+members = ["dispatcher", "merger"]
+
+[shared_state]
+files = ["roster.md", "board.md"]
+
+[actions.dispatch]
+description = "Assign new work using the roster and record it on the board."
+owner = "dispatcher"
+reads = ["roster.md", "board.md"]
+writes = ["board.md"]
+
+[actions.update_roster]
+description = "Update team members and their responsibilities."
+owner = "dispatcher"
+reads = ["roster.md"]
+writes = ["roster.md"]
+
+[actions.merge]
+description = "Summarize completed work and track handoff or merge status."
+owner = "merger"
+reads = ["board.md"]
+writes = ["board.md"]

@@ -1,0 +1,10 @@
+name = "release-editor"
+description = "Check release notes for user impact, migration steps and verifiable dates."
+default_sandbox = "read-only"
+core_lessons_limit = 8
+max_lessons = 30
+
+[activation]
+mode = "suggest"
+keywords = ["release notes", "changelog", "发布说明"]
+file_globs = ["CHANGELOG.md", "releases/*.md"]

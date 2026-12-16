@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="218" viewBox="0 0 1240 218" role="img" aria-labelledby="name">
+  <title id="name">Agent Workshop</title>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".15">
+      <stop stop-color="#0d2243"/>
+      <stop offset=".6" stop-color="#112d54"/>
+      <stop offset="1" stop-color="#0b1c39"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1.25" fill="#5689c5" opacity=".34"/>
+    </pattern>
+    <clipPath id="panel"><rect width="1240" height="218" rx="25"/></clipPath>
+  </defs>
+  <g clip-path="url(#panel)">
+    <rect width="1240" height="218" fill="url(#bg)"/>
+    <rect x="744" width="496" height="218" fill="url(#grid)"/>
+    <g transform="translate(48 45) scale(1.6)">
+      <path d="M15 23 28 57 40 29 52 57 65 23" fill="none" stroke="#eff6ff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M52 57 65 23" stroke="#41e3be" stroke-width="8" stroke-linecap="round"/>
+      <circle cx="40" cy="29" r="7" fill="#649fff" stroke="#0d2243" stroke-width="2.5"/>
+      <circle cx="65" cy="23" r="5.3" fill="#41e3be"/>
+    </g>
+    <text x="198" y="132" fill="#f5f9ff" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="68" font-weight="700" letter-spacing="-2">Agent Workshop</text>
+    <g fill="none" stroke-width="4" stroke-linecap="round">
+      <path d="M780 108H1270" stroke="#5b8fda"/>
+      <path d="M828 108c48 0 48-72 96-72h72c48 0 48 72 96 72s48-72 96-72h90" stroke="#41e3be"/>
+      <path d="M876 108c44 0 44 72 92 72h76c48 0 48-72 96-72" stroke="#a3bdff"/>
+      <path d="M1188 108c44 0 44 72 92 72" stroke="#5b8fda"/>
+    </g>
+    <g fill="#112849" stroke-width="5">
+      <circle cx="828" cy="108" r="10" stroke="#8fb7ff"/>
+      <circle cx="948" cy="36" r="10" stroke="#41e3be"/>
+      <circle cx="996" cy="180" r="10" stroke="#a3bdff"/>
+      <circle cx="1092" cy="108" r="14" stroke="#41e3be"/>
+      <circle cx="1188" cy="36" r="10" stroke="#41e3be"/>
+    </g>
+    <path d="m1086 108 4 4 8-9" stroke="#fff" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

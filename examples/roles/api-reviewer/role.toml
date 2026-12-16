@@ -1,0 +1,10 @@
+name = "api-reviewer"
+description = "Compare an API contract with its examples and flag changes that break callers."
+default_sandbox = "read-only"
+core_lessons_limit = 8
+max_lessons = 30
+
+[activation]
+mode = "suggest"
+keywords = ["API compatibility", "OpenAPI", "接口兼容性"]
+file_globs = ["openapi.yaml", "api/**/*.json"]

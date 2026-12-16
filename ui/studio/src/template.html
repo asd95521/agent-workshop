@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Workshop Studio · 专员、编队与定时值守</title>
+  <!-- STYLE -->
+</head>
+<body>
+  <div id="studio" class="app-shell">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-left">
+          <div class="brand" aria-label="Agent Workshop Studio">
+            <span class="brand-mark" aria-hidden="true">
+              <!-- MARK -->
+            </span>
+            <span class="brand-title">Agent Workshop</span>
+          </div>
+          <button type="button" id="workspace-toggle" class="workspace-chip" aria-expanded="false" aria-controls="workspace-drawer" title="选择项目或查看全局设置">
+            <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.3 1.5h4.7A1.5 1.5 0 0 1 14 6v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12V4.5Z"/>
+            </svg>
+            <span id="workspace-label">全局</span>
+            <svg class="ico chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m4.5 6 3.5 3.5L11.5 6"/>
+            </svg>
+          </button>
+        </div>
+
+        <nav id="tabs" class="segmented top-tabs" role="tablist" aria-label="工作台视图">
+          <button type="button" role="tab" data-tab="bots" aria-selected="true">
+            <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4.5" width="10" height="8" rx="2.5"/>
+              <path d="M8 2v2.5M6.2 8.2h.01M9.8 8.2h.01M6.2 10.6h3.6"/>
+            </svg>
+            <span>专员</span>
+            <span class="tab-count" id="count-bots">0</span>
+          </button>
+          <button type="button" role="tab" data-tab="teams" aria-selected="false">
+            <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="5.5" cy="5.5" r="2"/>
+              <circle cx="11" cy="6" r="1.7"/>
+              <path d="M2.2 13a3.3 3.3 0 0 1 6.6 0M9 13a2.7 2.7 0 0 1 4.8-1.5"/>
+            </svg>
+            <span>编队</span>
+            <span class="tab-count" id="count-teams">0</span>
+          </button>
+          <button type="button" role="tab" data-tab="jobs" aria-selected="false">
+            <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="6"/>
+              <path d="M8 4.5V8l2.5 1.5"/>
+            </svg>
+            <span>定时任务</span>
+            <span class="tab-count" id="count-jobs">0</span>
+          </button>
+          <button type="button" role="tab" data-tab="inbox" aria-selected="false">
+            <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M1.8 9 4 3h8l2.2 6v4H1.8ZM2 9h3.5l1 1.5h3l1-1.5H14"/>
+            </svg>
+            <span>收件箱</span>
+            <span class="tab-count" id="count-inbox" aria-live="polite" title="未读报告" hidden>0</span>
+          </button>
+          <button type="button" role="tab" data-tab="overview" aria-selected="false">
+            <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 2.2 3.2 4.3v3.8c0 3.3 2 6.1 4.8 7 2.8-.9 4.8-3.7 4.8-7V4.3L8 2.2Z"/>
+              <path d="m6.1 8.4 1.3 1.3 2.7-2.8"/>
+            </svg>
+            <span>总览</span>
+          </button>
+        </nav>
+
+        <div class="topbar-right">
+          <span id="guard-badge" class="status-pill ok">
+            <span class="dot" aria-hidden="true"></span>
+            <span>本地服务</span>
+          </span>
+          <button type="button" id="quick-sync" class="btn-ghost" title="将当前专员与编队同步到 Antigravity 与 Codex 本地快捷入口" disabled>
+            <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 2.5v7.5m0 0-2.6-2.6M8 10l2.6-2.6M3 12.8h10"/>
+            </svg>
+            <span>同步双端入口</span>
+          </button>
+          <button type="button" id="quick-refresh" class="btn-ghost" title="重新读取工作区与配置">
+            <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M13.3 7.3A5.3 5.3 0 1 0 12 11.4"/>
+              <path d="M13.5 3.6v3.7H9.8"/>
+            </svg>
+            <span>刷新</span>
+          </button>
+        </div>
+      </div>
+
+      <section id="workspace-drawer" class="workspace-drawer" hidden aria-label="工作区与模块设置">
+        <div class="drawer-inner">
+          <form id="roots" class="drawer-form">
+            <label class="field-inline">
+              <span>项目仓库路径</span>
+              <input name="project_root" placeholder="留空只看全局设置（~/.agents）" spellcheck="false" autocomplete="off">
+            </label>
+            <div class="drawer-actions">
+              <button type="submit" class="btn-primary" disabled>应用路径</button>
+              <button type="button" id="clear-project" class="btn-secondary">仅看全局</button>
+            </div>
+          </form>
+          <div class="drawer-meta">
+            <p class="meta-path" id="user-root">正在读取环境路径…</p>
+            <div class="badge-row" id="switches"></div>
+          </div>
+          <details class="hint">
+            <summary>定时值守的 MCP 操作与权限</summary>
+            <p><code>studio_job_manage</code> 默认按 <code>isolate-only</code> 巡检。单独同步计划用 <code>sync_antigravity</code>。</p>
+            <p>用 <code>studio_inbox_manage</code> 复核报告。合并须先 <code>merge_preview</code>，人工确认所选分支后才可 <code>merge_apply</code>。</p>
+          </details>
+        </div>
+      </section>
+    </header>
+
+    <main id="view" class="workspace-shell" data-mobile-view="list">
+      <div class="boot-state">
+        <div class="spinner" aria-hidden="true"></div>
+        <p>正在连接 Agent Workshop 服务…</p>
+      </div>
+    </main>
+
+    <dialog id="sync-dialog" class="card" aria-labelledby="sync-title"
+            style="width:min(640px, 94vw); padding:0; overflow:auto; color:var(--ink-1)">
+      <div class="card-head">
+        <h3 id="sync-title">本地快捷入口同步结果</h3>
+        <form method="dialog"><button class="btn-secondary btn-sm">关闭</button></form>
+      </div>
+      <div id="sync-result" class="card-body"></div>
+    </dialog>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </div>
+  <!-- SCRIPT -->
+</body>
+</html>

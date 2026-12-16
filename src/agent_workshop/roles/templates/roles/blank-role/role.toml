@@ -1,0 +1,6 @@
+name = "blank-role"
+description = "A starting point for a custom role."
+default_sandbox = "read-only"
+max_lessons = 30
+skills = []
+core_lessons_limit = 20

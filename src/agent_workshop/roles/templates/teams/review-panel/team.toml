@@ -1,0 +1,7 @@
+name = "review-panel"
+description = "Combines independent code and document reviews."
+kind = "panel"
+members = ["code-reviewer", "doc-auditor"]
+sandbox = "read-only"
+max_rounds = 1
+conflict_crosscheck = true
