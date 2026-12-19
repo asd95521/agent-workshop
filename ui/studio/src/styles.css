@@ -788,6 +788,13 @@ textarea.code { font-size: 12.5px; line-height: 1.55; }
   font-size: 12.5px;
 }
 
+.regression .evidence > form, .regression .evidence > .field,
+.regression .evidence > .grid-2, .regression .evidence > p { margin-top: 10px; }
+.regression .sub-card { min-width: 0; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.regression .badge { max-width: 100%; white-space: normal; }
+.regression .evidence { grid-template-columns: minmax(0, 1fr); }
+.regression .evidence .card { box-shadow: none; }
+
 .context-panel > summary {
   cursor: pointer;
   padding: 12px 16px;

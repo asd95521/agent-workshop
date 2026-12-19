@@ -57,6 +57,10 @@
 
 在工作区切换面板输入项目路径并应用。清空项目路径后，Studio 使用 `user_only=true` 和 `project_root=null`，只编辑用户级定义。直接调用时可传 `studio_open(user_only=true)`。单独传 `project_root=null` 仍允许服务探测项目。
 
+### 批量路由回归
+
+在 **总览 → 批量路由回归** 添加脱敏用例与规则草稿，比较修改前后的前五候选、匹配依据和模拟决策。也可用 `agent-workshop role route-regression --input cases.json --json`。见[用例格式与计分规则](../architecture.md#批量路由回归)。旧服务缺少此操作时请使用同版本 CLI。
+
 ### 专员健康检查
 
 在 Studio **总览** 点「检查专员健康」，展开查看编队成员、资料和两类入口。也可用 `agent-workshop role health --target antigravity --json`。工作区安装可加 `--plugin-dir .agents/plugins/agent-workshop`。检查结果和范围见[按需检查专员与编队](../architecture.md#按需检查专员与编队)。

@@ -1029,6 +1029,28 @@ class RolesRegistryTests(unittest.TestCase):
         self.assertEqual(stderr.getvalue(), "")
         return stdout.getvalue() if plain else json.loads(stdout.getvalue())
 
+    def test_route_regression_cli_accepts_only_a_bounded_explicit_json_suite(self) -> None:
+        create_role("doc", scope="user", activation={"mode": "suggest", "keywords": ["docs"]}, **self.roots)
+        create_role("doc", **self.roots)
+        source = self.root / "cases.json"
+        suite = {
+            "cases": [{"id": "one", "query": "docs", "intent": "route:role:doc",
+                       "expected": {"target": "role:user:doc"}}],
+            "overrides": [{"target": "role:user:doc", "activation": {"keywords": ["review"]}}],
+        }
+        source.write_text(json.dumps(suite), encoding="utf-8-sig")
+        args = ("role", "route-regression", "--input", str(source), "--user-only")
+        report = self._cli(*args)
+        self.assertEqual((report["passed_before"], report["passed_after"]), (1, 0))
+        self.assertIn("missed", self._cli(*args, plain=True))
+        self.assertFalse((self.root / "state").exists())
+        self.assertIn("visible", self._cli(*args[:-1], error=True)["error"])
+        for raw in ('{"cases":[],"cases":[]}', '{"cases":[],"project_root":"other"}', "{", " " * 262145):
+            source.write_text(raw, encoding="utf-8")
+            self.assertTrue(self._cli(*args, error=True)["error"])
+        (self.root / "user.toml").write_text("[modules]\nroles=false\n", encoding="utf-8")
+        self.assertIn("disabled", self._cli(*args, error=True)["error"])
+
     def test_context_preview_cli_pins_definition_scope_and_limits_member_resolution(self) -> None:
         for scope in ("project", "user"):
             create_role("shared", scope=scope, role_md=scope, **self.roots)

@@ -231,6 +231,14 @@ class MCPStdioE2ETests(unittest.TestCase):
                             for p in root.rglob("*")}
 
                 before = snapshot()
+                regression = tool("studio_overview_action", {
+                    **roots, "operation": "route_regression",
+                    "cases": [{"id": "one", "query": "review solver", "intent": "route:role:reader",
+                               "expected": {"target": "role:user:reader"}}],
+                    "overrides": [{"target": "role:user:reader", "activation": {"mode": "explicit"}}],
+                })
+                self.assertEqual((regression["passed_before"], regression["passed_after"]), (1, 0))
+                self.assertNotIn(str(project), str(regression))
                 for kind, name, count in (("role", "reader", 1), ("team", "solver-race", 2)):
                     evidence = tool(f"studio_{kind}_manage", {
                         **roots, "operation": "context_preview", "scope": "user",

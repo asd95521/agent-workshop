@@ -4,10 +4,6 @@
 
 These are ideas for future versions. None has a release date.
 
-## Explain missed recommendations
-
-Studio shows the first rule match and the final decision. When those differ, it can still be hard to tell why. A useful next step would be to show whether a file pattern matched, two reviewers tied or the user only mentioned a term. This should work without storing the user's message or turning on automatic activation.
-
 ## Try the example in Studio
 
 The [command-line example](../examples/README.md) runs in a temporary directory. We'd like to offer the same option in Studio so people can inspect the sample roles and undo a correction without adding reviewers to a real project.

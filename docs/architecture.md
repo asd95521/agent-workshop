@@ -135,6 +135,33 @@ CLI 与 MCP 共用 [`route_session`](../src/agent_workshop/roles/session.py)。�
 
 `written_files` 只统计实际写入。各端 `synced_roles` 和 `synced_teams` 包含内容一致的完整入口，Antigravity 必须同时具备两个文件。双端汇总按名称去重，判断某一端是否就绪请看 `clients`。Codex 和双端报告将有归属但缺少有效摘要的入口列入 `skipped_modified`，Antigravity 单端沿用 `skipped_unmanaged`。
 
+### 批量路由回归
+
+在 Studio **总览 → 批量路由回归** 逐条加入脱敏用例，或追加本地 JSON。选择当前可见的专员或编队，编辑临时规则并点「加入对比」。点「运行回归」后逐条展开，分别核对规则首选、匹配依据和给定意图下的决策。JSON 编辑区可删改用例和草稿。草稿仅保留在当前页面内存，切换项目会隔离。输入检查通过后可显式导出用例与草稿，宿主不支持下载时可手工复制 JSON。
+
+CLI 使用 `agent-workshop role route-regression --input cases.json --json`，`--input -` 从标准输入读取。`--user-only` 仅使用用户级定义。Studio 通过 `studio_overview_action(operation="route_regression", cases=..., overrides=...)` 提交内容，不接收文件名、会话标识或写入选项。关闭 roles 模块后不可用。
+
+假设已创建用户级专员 `reader`，当前规则匹配 `OpenAPI`。下面的临时改动只替换关键词。比较前后结果时请核对已有描述和文件命中。
+
+```json
+{
+  "cases": [
+    {"id":"review","query":"核对 OpenAPI 变更","paths":["api/spec.yaml"],"intent":"route:role:reader","expected":{"first":"role:user:reader","decision":"recommend","target":"role:user:reader"}},
+    {"id":"format","query":"把 OpenAPI 设为斜体","intent":"route:mention","expected":{"decision":"mention","target":null}},
+    {"id":"exit","query":"核对 OpenAPI 变更","intent":"route:role:reader","suppressed":["role:user:reader"],"expected":{"decision":"suppressed"}},
+    {"id":"explore","query":"核对接口变更"}
+  ],
+  "overrides": [
+    {"target":"role:user:reader","activation":{"mode":"suggest","keywords":["OpenAPI","接口变更"]}}
+  ]
+}
+```
+
+- 每批 1–100 条、总计 256 KiB，每条最多 8 KiB、32 个项目相对路径。`id` 必须唯一，`query` 必填。`intent` 只接受一个 `route:…` 标签。省略时仅试测规则，结果为 `rules_only`。手工模拟 `sticky` 或 `suppressed` 时要提供意图。常驻优先，退出按类型、作用域和名称精确匹配。
+- 目标写作 `role:user:reader` 或 `team:project:panel`。`expected.first` 比较首选，`candidate` 检查是否在前五，`decision` 检查决策，`target` 检查实际推荐或常驻目标。`null` 表示明确期望为空。没有期望的用例不计分，`passed` 为 `null`。`changes` 区分排名、依据、决策和目标变化。未进前五不显示具体名次。
+- 同批只读取一次可见清单。对照相同工作区和信任配置下的 `saved_revision` 与 `draft_revision`。`overrides` 最多 32 条，每个可见目标仅一条，仅覆盖指定的 `activation` 字段。切至 `explicit` 时清空条件。不要在样例中写入真实问题、敏感信息或本机绝对路径。
+- 试测共用当前版本的排序和决策，不调用模型、不读取真实会话、不写历史、不激活或派发。结果不能衡量主模型选择意图标签的能力。原单次 `route_preview` 的 `recommended` 保留规则首选含义。
+
 ### 按需检查专员与编队
 
 在 Studio **总览** 点「检查专员健康」，或运行 `agent-workshop role health --json`。CLI 默认检查双端，支持 `--target codex|antigravity|all`、`--user-only`、`--plugin-dir` 和 `--codex-skills-dir`。Studio 使用 `studio_overview_action(operation="role_health", target="all")`，沿用服务端配置的目录，省略目标时只查 Antigravity。关闭 roles 模块时不可用。

@@ -6,8 +6,9 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -128,6 +129,42 @@ def _trusted_roots(projects: Sequence[str]) -> set[str]:
         raise RolesError(str(exc)) from exc
 
 
+@dataclass(frozen=True)
+class _RoutingRules:
+    project: Path | None
+    trusted: bool
+    roles: dict[str, RoleSpec]
+    teams: dict[str, TeamSpec]
+    user_workspaces: frozenset[str]
+
+    @classmethod
+    def load(cls, project_root: Path | None, user_root: Path | None, trusted_projects: Sequence[str]):
+        project = Path(project_root).expanduser().resolve() if project_root is not None else None
+        trusted = _trusted_roots(trusted_projects)
+        # Resolve shadows before filtering. An explicit role can still be a team member.
+        roles = {spec.name: spec for spec, _ in _definitions(
+            "role", project, user_root, read=_routing_spec,
+        )}
+        teams = {spec.name: spec for spec, _ in _definitions(
+            "team", project, user_root, read=_routing_spec,
+        )}
+        return cls(project, project is not None and os.path.normcase(str(project)) in trusted,
+                   roles, teams, frozenset()).freeze_workspaces()
+
+    def matching_workspaces(self, spec: RoleSpec | TeamSpec, folded: Sequence[str]) -> list[str]:
+        return [item for item in spec.activation.workspaces
+                if (item in self.user_workspaces if spec.scope == "user"
+                    else _matches_workspace(item, spec.scope, self.project, folded))]
+
+    def freeze_workspaces(self) -> _RoutingRules:
+        # User selectors may need a filesystem lookup. Project selectors only depend on case paths.
+        selectors = {item for spec in (*self.roles.values(), *self.teams.values())
+                     if spec.scope == "user" for item in spec.activation.workspaces}
+        return replace(self, user_workspaces=frozenset(
+            item for item in selectors if _matches_workspace(item, "user", self.project, ())
+        ))
+
+
 def _rank(candidate: dict[str, Any]) -> tuple[Any, ...]:
     score = candidate["score"]
     return (
@@ -144,30 +181,37 @@ def match_activation(
     limit: int = 5,
 ) -> dict[str, Any]:
     """Rank visible activation rules without rendering prompts or changing session state."""
+    return _match_activation(project_root=project_root, user_root=user_root, query=query,
+                             paths=paths, trusted_projects=trusted_projects, limit=limit,
+                             intent=None)
+
+
+def _match_activation(
+    *, project_root: Path | None, user_root: Path | None, query: str, paths: Sequence[str],
+    trusted_projects: Sequence[str], intent: str | None, limit: int = 5,
+) -> dict[str, Any]:
     if type(limit) is not int or limit <= 0:
         raise RolesError("limit must be a positive integer.")
-    project = Path(project_root).expanduser().resolve() if project_root is not None else None
-    trusted = _trusted_roots(trusted_projects)
-    is_trusted = project is not None and os.path.normcase(str(project)) in trusted
+    rules = _RoutingRules.load(project_root, user_root, trusted_projects)
+    return _match_rules(rules, query=query, paths=paths, limit=limit, intent=intent)
+
+
+def _match_rules(
+    rules: _RoutingRules, *, query: str, paths: Sequence[str], limit: int = 5,
+    intent: str | None = None, beyond_limit: set[tuple[str, str, str]] | None = None,
+) -> dict[str, Any]:
+    """Rank one case against a frozen catalog. Only a supplied host intent can recommend."""
+    is_trusted = rules.trusted
+    roles, teams = rules.roles, rules.teams
     files = _routing_paths(paths)
     folded = [_fold_path(path) for path in files]
     normalized = _normalize(query)
-
-    # _definitions resolves project shadows before any activation filtering.
-    # Keep explicit roles here too: a user team may resolve to one of them.
-    roles = {spec.name: spec for spec, _ in _definitions(
-        "role", project, user_root, read=_routing_spec,
-    )}
-    teams = {spec.name: spec for spec, _ in _definitions(
-        "team", project, user_root, read=_routing_spec,
-    )}
     candidates = []
     for spec in (*roles.values(), *teams.values()):
         rule = spec.activation
         if rule.mode == "explicit":
             continue
-        workspaces = [item for item in rule.workspaces
-                      if _matches_workspace(item, spec.scope, project, folded)]
+        workspaces = rules.matching_workspaces(spec, folded)
         if rule.workspaces and not workspaces:
             continue
         globs = [_fold_path(glob) for glob in rule.file_globs]
@@ -209,6 +253,8 @@ def match_activation(
         })
 
     candidates.sort(key=_rank)
+    if beyond_limit is not None:
+        beyond_limit.update(_target(c) for c in candidates[limit:])
     # Resolve ambiguity before truncation, even when the caller requests one result.
     if len(candidates) >= 2:
         first = candidates[0]
@@ -225,7 +271,10 @@ def match_activation(
                 candidate["effective_mode"] = "suggest"
                 if candidate["downgraded_reason"] not in ("untrusted_project", "untrusted_project_member"):
                     candidate["downgraded_reason"] = "ambiguous_tie"
-    return {"recommended": candidates[0] if candidates else None, "candidates": candidates[:limit]}
+    result = {"recommended": candidates[0] if candidates else None, "candidates": candidates[:limit]}
+    if intent is not None:
+        _apply_intent(result, intent, query)
+    return result
 
 
 def _identity(
@@ -507,6 +556,20 @@ def _route_result(result: dict[str, Any], **updates: Any) -> dict[str, Any]:
     return result
 
 
+def _resolve_match(
+    match: dict[str, Any], active_session: dict[str, Any] | None,
+    suppressed: Collection[tuple[str, str, str]],
+) -> dict[str, Any]:
+    """Resolve a ranked choice against supplied state, without reading or writing a session."""
+    candidate = match["recommended"]
+    sticky = active_session is not None
+    blocked = not sticky and candidate is not None and _target(candidate) in suppressed
+    return _route_result(
+        dict(match), active=sticky, active_sticky=sticky, suppressed=blocked,
+        **({"active_session": active_session} if sticky else {}),
+    )
+
+
 def route_session(
     *, client_id: str, session_handle: str, project_root: Path | None = None,
     user_root: Path | None = None, state_dir: Path | None = None,
@@ -539,28 +602,23 @@ def route_session(
             if include_context and not intents:
                 active_session.update(context)
 
-        match = match_activation(
-            query=query, paths=paths, trusted_projects=trusted_projects, **roots,
+        match = _match_activation(
+            query=query, paths=paths, trusted_projects=trusted_projects,
+            intent=intents[0] if intents else None, **roots,
         )
         check_role_content(match, extra_patterns)
-        if intents:
-            _apply_intent(match, intents[0], query)
         result = {
-            "active": False, "active_sticky": False, "activated": False,
-            "suppressed": False, "notice_banner": "", **match,
+            "activated": False, "notice_banner": "", **match,
         }
-        if active_session is not None:
-            return _route_result(result, active=True, active_sticky=True,
-                                 active_session=active_session)
         candidate = match["recommended"]
-        if candidate is None or path is None:
-            return _route_result(result)
-        suppressed = _managed_path(root, path.with_suffix(".suppressed"))
-        if _target(candidate) in _suppressed_targets(suppressed):
-            return _route_result(result, suppressed=True)
-        if (not may_activate or candidate["effective_mode"] != "auto_session"
+        suppressed = {}
+        if active_session is None and candidate is not None and path is not None:
+            suppressed = _suppressed_targets(_managed_path(root, path.with_suffix(".suppressed")))
+        result = _resolve_match(result, active_session, suppressed)
+        if (result["active_sticky"] or result["suppressed"] or not may_activate
+                or candidate is None or path is None or candidate["effective_mode"] != "auto_session"
                 or candidate["ambiguous_tie"]):
-            return _route_result(result)
+            return result
 
         kind, name = candidate["target_type"], candidate["name"]
         check_session_activation(

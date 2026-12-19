@@ -941,6 +941,59 @@ clearTimeout(toastTimer);
 """)
 
     @unittest.skipUnless(shutil.which("node"), "Studio interaction checks use the Node build runtime")
+    def test_route_regression_is_explicit_scoped_and_escapes_the_comparison(self) -> None:
+        self.run_studio_checks(r"""
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const info = {user_root:"user",modules:{roles:true},roles:[
+  {name:"mesh",scope:"user",activation:{mode:"suggest",keywords:["jacobian"]}}]};
+reply = () => info;
+await tick();
+renderOverview();
+assert.equal(calls.some(c=>c.arguments.operation==="route_regression"),false);
+assert.equal(byId("batch-export").disabled,true);
+assert.throws(()=>parseRegression('{"operation":"sync_shortcuts","cases":[]}'));
+assert.throws(()=>parseRegression('{"cases":[{"id":"a"},{"id":"a"}]}'));
+globalThis.FormData = class extends Map {
+  constructor(form) {super(Object.entries(form.values));}
+};
+const form = byId("case-builder");
+form.values={id:"one",query:"compare",paths:"src/a.py",first:"-",decision:"mention",intent:"route:mention"};
+form.submit({preventDefault(){}});
+await tick();
+const stored = parseRegression(byId("batch-json").value);
+assert.match(activationFields({},false,true),/草稿只允许目录名/);
+assert.doesNotMatch(activationFields({},false,true),/可填写本机绝对路径/);
+assert.deepEqual(stored.cases,[{id:"one",query:"compare",paths:["src/a.py"],intent:"route:mention",
+  expected:{first:null,decision:"mention"}}]);
+const side={passed:false,decision:"mention",reason:"mention",target:null,first:"role:user:mesh",
+  candidates:[{rank:1,target:"role:user:mesh",priority:0,keywords:["<img>"],files:[],terms:[],signals:["keywords"]}],
+  issues:[{field:"first",reason:"false_positive"}],outside_top_five:[]};
+reply = () => ({scored:1,unscored:1,passed_before:0,passed_after:1,cases:[
+ {id:"<id>",before:side,after:{...side,passed:true,issues:[]},changes:{
+  ranks:[{target:"role:user:mesh",before:null,after:1}],changed:["decision"],evidence:["role:user:mesh"]}},
+ {id:"other",before:{...side,decision:"rules_only",reason:"rules_only",passed:null},after:null,changes:null}]});
+await byId("run-regression").onclick();
+assert.deepEqual(calls.at(-1),{name:"studio_overview_action",arguments:{...roots,operation:"route_regression",...stored}});
+const html=byId("regression-result").innerHTML;
+for (const label of ["未计分","&lt;id&gt;","&lt;img&gt;","新增命中","误报","仅提及","无意图标签","草稿 · 1/1"])
+  assert.ok(html.includes(label),label);
+assert.doesNotMatch(html,/<img>/);
+assert.equal(byId("batch-export").disabled,false);
+renderOverview();
+assert.deepEqual(parseRegression(byId("batch-json").value),stored);
+byId("batch-json").oninput();
+assert.equal(byId("batch-export").disabled,true);
+assert.equal(byId("regression-result").innerHTML,"");
+acceptSnapshot({...info,project_root:"project"},false);
+renderOverview();
+assert.equal(parseRegression(byId("batch-json").value).cases.length,0);
+snapshot.modules.roles=false;
+renderOverview();
+assert.doesNotMatch(byId("view").innerHTML,/运行回归/);
+clearTimeout(toastTimer);
+""")
+
+    @unittest.skipUnless(shutil.which("node"), "Studio interaction checks use the Node build runtime")
     def test_history_is_scoped_on_demand_escaped_and_paged_locally(self) -> None:
         self.run_studio_checks(r"""
 reply = () => ({user_root:"user", modules:{roles:true}});

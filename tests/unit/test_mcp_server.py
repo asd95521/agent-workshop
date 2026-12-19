@@ -149,7 +149,7 @@ class MCPProtocolTests(unittest.TestCase):
                         self.assertEqual(types, ["string", "null"])
                     else:
                         self.assertIn(types, {"array", "boolean", "integer", "object", "string"})
-                        if name in ("knowledge", "curated_entries", "branch_reviews"):
+                        if name in ("knowledge", "curated_entries", "branch_reviews", "cases", "overrides"):
                             self.assertEqual(types, "array")
                             item = field["items"]
                             self.assertEqual(item["type"], "object")
@@ -160,6 +160,8 @@ class MCPProtocolTests(unittest.TestCase):
                                     "lesson_id", "tier", "trigger", "rule", "reason",
                                 },
                                 "branch_reviews": {"branch", "opinion", "reason"},
+                                "cases": {"id", "query"},
+                                "overrides": {"target", "activation"},
                             }[name]
                             self.assertCountEqual(item["required"], expected)
                         elif types == "array":
@@ -1307,6 +1309,31 @@ class MCPToolTests(unittest.TestCase):
             self.assertIn("agents/review-crew.md", prune_report["removed_files"])
             self.assertFalse((plugin_dir / "skills" / "review-crew").exists())
             self.assertTrue(unmanaged.is_file())
+
+    def test_route_regression_mcp_rejects_state_and_wrong_operation_fields(self) -> None:
+        root = self.root / "user"
+        create_role("reader", scope="user", user_root=root,
+                    activation={"mode": "suggest", "keywords": ["Jacobian"]})
+        tool = "studio_overview_action"
+        case = {"id": "one", "query": "TET10 Jacobian", "intent": "route:role:reader",
+                "expected": {"first": "role:user:reader", "decision": "recommend"}}
+        args = {"operation": "route_regression", "user_only": True, "user_root": str(root), "cases": [case]}
+        result = self.call_tool(tool, args)["structuredContent"]
+        self.assertEqual(result["passed_before"], 1)
+        self.assertNotIn(self.root.name, str(result))
+        self.assertNotIn(case["query"], str(result))
+        self.assertFalse(self.state_dir.exists())
+        for extra in ({"query": ""}, {"paths": []}, {"target": "all"}, {"plugin_dir": None},
+                      {"strict": False}, {"session_handle": "live"}, {"operation": "route_history"},
+                      {"cases": [dict(case, auto_activate=True)]}, {"cases": [dict(case, intent=[])]},
+                      {"overrides": [{"target": "role:user:reader", "activation": {"priority": True}}]}):
+            res = self.request("tools/call", params={"name": tool, "arguments": {**args, **extra}})
+            self.assertEqual(res["error"]["code"], -32602)
+        self.config.write_text('[secret_guard]\nextra_patterns = ["TET10"]\n', encoding="utf-8")
+        denial = self.call_tool(tool, args, is_error=True)["structuredContent"]
+        self.assertNotIn("TET10", str(denial))
+        self.config.write_text("[modules]\nroles=false\n", encoding="utf-8")
+        self.assertIn("disabled", self.call_tool(tool, args, is_error=True)["structuredContent"]["error"])
 
     def test_studio_context_preview_requires_exact_scope_and_accepts_only_read_inputs(self) -> None:
         roots = {"user_root": self.root / "user", "project_root": self.root / "project"}

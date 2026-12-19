@@ -75,6 +75,7 @@ from .session import (  # noqa: E402
     match_activation,
     route_session,
 )
+from .regression import run_route_regression  # noqa: E402
 from .cli_cmd import register_role_subcommands, register_team_subcommands  # noqa: E402
 
 __all__ = [
@@ -98,6 +99,7 @@ __all__ = [
     "get_active_session",
     "match_activation",
     "route_session",
+    "run_route_regression",
     "list_lessons",
     "parse_lessons_document",
     "preview_consolidate_lessons",

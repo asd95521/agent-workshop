@@ -46,6 +46,25 @@ _ACTIVATION = {
         "priority": _INTEGER,
     },
 }
+_ROUTE_CASES = {
+    "type": "array", "items": {
+        "type": "object", "additionalProperties": False, "required": ["id", "query"],
+        "properties": {
+            "id": _STRING, "query": _STRING, "paths": _STRING_ARRAY, "intent": _STRING,
+            "sticky": _STRING, "suppressed": _STRING_ARRAY,
+            "expected": {"type": "object", "additionalProperties": False, "properties": {
+                "first": _NULLABLE_STRING, "candidate": _NULLABLE_STRING,
+                "decision": _STRING, "target": _NULLABLE_STRING,
+            }},
+        },
+    },
+}
+_RULE_OVERRIDES = {
+    "type": "array", "items": {
+        "type": "object", "additionalProperties": False, "required": ["target", "activation"],
+        "properties": {"target": _STRING, "activation": _ACTIVATION},
+    },
+}
 _KNOWLEDGE_ITEM = {
     "type": "object",
     "properties": {
@@ -501,9 +520,10 @@ TOOL_DEFINITIONS = [
         {
             "operation": {"type": "string", "enum": [
                 "task_detail", "task_check", "guard_scan", "memory_lint", "sync_shortcuts",
-                "route_preview", "route_history", "role_health",
+                "route_preview", "route_history", "role_health", "route_regression",
             ]},
             "query": _STRING, "paths": _STRING_ARRAY,
+            "cases": _ROUTE_CASES, "overrides": _RULE_OVERRIDES,
             "task_id": _STRING, "target_path": _STRING, "memory_root": _NULLABLE_STRING,
             "target": {"type": "string", "enum": ["antigravity", "codex", "all"],
                        "default": "antigravity"},

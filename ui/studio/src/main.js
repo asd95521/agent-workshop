@@ -538,7 +538,7 @@ function activationWorkspaceHelp(isProject) {
   return isProject ? "项目级只能填写 . 或相对子路径，每行一条。" : "用户级可填写本机绝对路径或目录名，每行一条。";
 }
 
-function activationFields(activation = {}, isProject = false) {
+function activationFields(activation = {}, isProject = false, draft = false) {
   const modes = Object.entries(ACTIVATION_META).map(([value, meta]) => ({ value, label: meta.title }));
   return `<div class="card">
     <div class="card-head"><h3>路由设置（<code>[activation]</code>）</h3></div>
@@ -555,7 +555,7 @@ function activationFields(activation = {}, isProject = false) {
           ${toggleSwitch("activation_workspace_trigger", "只按工作区匹配", "默认只限制适用目录。勾选后，试测时即使不填问题，也能按目录匹配。", activation.workspace_trigger)}
         <div class="grid-2">
           ${textAreaField("activation_workspaces", "工作区（workspaces）", activation.workspaces?.join("\n"), 3, true,
-            activationWorkspaceHelp(isProject))}
+            draft && !isProject ? "用户级草稿只允许目录名。原有绝对路径可保持不变。" : activationWorkspaceHelp(isProject))}
           ${textAreaField("activation_file_globs", "文件匹配（file_globs）", activation.file_globs?.join("\n"), 3, true,
             "每行一个相对路径模式，例如 docs/**/*.md。尽量避免 *.dat 这样的通用后缀。")}
         </div>
@@ -2296,6 +2296,249 @@ function routePreviewResult(report) {
   }).join("");
 }
 
+const regressionDrafts = new Map();
+const routeReasons = {
+  recommend: "推荐", sticky: "沿用模拟常驻", suppressed: "已退出，不再推荐",
+  none: "无需专员或编队", mention: "仅提及", excluded: "明确排除", uncertain: "意图不明",
+  mismatch: "意图与规则不符", tie: "候选并列", workspace_only: "只有工作区匹配",
+  rules_only: "无意图标签，仅展示规则", intent_and_rule: "意图指定的目标有独立匹配依据",
+  name: "原话与意图共同点名", empty_query: "问题为空", not_visible: "目标在当前作用域不可见",
+  explicit_only: "目标只接受手动点名", outside_workspace: "工作区不匹配", no_signal: "没有匹配信号",
+  not_top_five: "未进前五", missed: "漏报", false_positive: "误报", target_mismatch: "目标错配",
+  decision_mismatch: "决策不符", activation_paused: "自动激活已暂停", untrusted_project: "项目未获授权",
+  untrusted_project_member: "含未授权的项目成员", weak_signal: "信号较弱", ambiguous_tie: "并列",
+};
+const routeNames = {first:"规则首选", candidate:"前五候选", decision:"决策", target:"目标", reason:"依据"};
+
+function regressionTargets() {
+  return [["role", snapshot.roles], ["team", snapshot.teams]].flatMap(([kind, items]) =>
+    visibleItems(items).filter((item) => !item.shadowed).map((item) => ({
+      value: `${kind}:${item.scope}:${item.name}`, label: `${item.name} · ${scopeText(item.scope)}${kind === "role" ? "专员" : "编队"}`,
+      intent: `route:${kind}:${item.name}`, item,
+    })));
+}
+
+function regressionPanel() {
+  const targets = regressionTargets();
+  const intents = ["none", "mention", "excluded", "uncertain"].map((k) =>
+    ({ value: `route:${k}`, label: routeReasons[k] })).concat(targets.map(t => ({value:t.intent, label:t.label})));
+  const decisions = ["recommend","none","mention","excluded","uncertain","mismatch","workspace_only","tie","sticky","suppressed"];
+  return `<div class="card regression">
+    <div class="card-head"><h3>批量路由回归</h3>${badge("只读 · 不写历史")}</div>
+    <div class="card-body stack-sm">
+      <p class="hint">只使用你提供的脱敏样例。对照已保存规则和临时改动，不调用模型、不读取会话，也不保存规则。没有期望的用例只列变化。</p>
+      <details class="evidence"><summary>添加用例</summary>
+        <form id="case-builder" class="stack-sm">
+          <div class="grid-2">${inputField("id", "编号", "", 'required maxlength="64" placeholder="example-1"')}
+            ${selectField("intent", "模拟意图", intents, "", "无标签，仅看规则")}</div>
+          ${inputField("query", "模拟提问", "", 'autocomplete="off"')}
+          ${textAreaField("paths", "项目相对路径（每行一条，可留空）", "", 2)}
+          <div class="grid-2">
+            ${selectField("first", "期望规则首选", [{value:"-",label:"无候选"}, ...targets], "", "不计分")}
+            ${selectField("decision", "期望决策", decisions.map(k => ({value:k,label:routeReasons[k]})), "", "不计分")}
+            ${selectField("target", "期望推荐或常驻目标", [{value:"-",label:"无目标"}, ...targets], "", "不计分")}
+          </div>
+          <div class="grid-2">${selectField("sticky", "模拟常驻", targets, "", "无")}
+            ${selectField("suppressed", "模拟已退出", targets, "", "无")}</div>
+          <div><button class="btn-secondary" type="submit">加入用例集</button></div>
+        </form>
+      </details>
+      <details class="evidence"><summary>添加规则草稿</summary>
+        <form class="stack-sm" id="rule-builder">
+          ${selectField("rule", "选择当前可见的定义", targets, "", "请选择")}
+          <div id="rule-editor"></div>
+          <p class="hint">只比较已加入的草稿。相同目标再次加入会替换早先的草稿。仅使用相对路径或目录名。</p>
+          <div><button class="btn-secondary" type="submit">加入对比</button></div>
+        </form>
+      </details>
+      <div class="row-wrap">
+        ${btn("导入 JSON", 'id="batch-import" class="btn-secondary btn-sm"')}
+        <input type="file" id="batch-file" accept=".json,application/json" hidden>
+        ${btn("导出用例与草稿", 'id="batch-export" class="btn-secondary btn-sm" disabled')}
+        <span class="hint" id="batch-count" aria-live="polite"></span>
+      </div>
+      <details class="evidence" id="batch-data"><summary>查看或编辑用例与草稿 JSON</summary>
+        <label class="field"><span class="field-label">本页临时数据</span>
+          <textarea class="code" rows="10" id="batch-json" spellcheck="false" autocomplete="off"></textarea></label>
+      </details>
+      <p class="hint">最多 100 条，每条 8 KiB，合计 256 KiB。运行通过输入检查后可导出。关闭页面后草稿不保留。</p>
+      <div>${btn("运行回归", 'id="run-regression" class="btn-primary"')}</div>
+      <div id="regression-result" class="stack-sm" aria-live="polite"></div>
+    </div></div>`;
+}
+
+function regressionSide(stage, result) {
+  const scored = result.passed == null ? badge("未计分") : result.passed ? badge("通过","ok") : badge("未通过","bad");
+  const reason = routeReasons[result.reason] || result.reason;
+  const decision = result.decision === "rules_only" ? routeReasons.rules_only :
+    [routeReasons[result.decision], result.target, result.decision !== result.reason && reason].filter(Boolean).join(" · ");
+  return `<div class="sub-card"><div class="row-wrap"><strong>${stage}</strong>${scored}</div>
+    <div>规则首选 · ${escapeHtml(result.first || "无")}</div>
+    <div>决策 · ${escapeHtml(decision)}</div>
+    ${result.issues.length ? `<div class="row-wrap">${result.issues.map(i => badge(`${routeNames[i.field]} · ${routeReasons[i.reason]}`,"bad")).join("")}</div>` : ""}
+    ${result.outside_top_five.map(target => `<p class="hint">${escapeHtml(target)} · 未进前五</p>`).join("")}
+    ${result.candidates.map(c => {
+      const why = [
+        c.keywords.length && "关键词 " + c.keywords.join("、"), c.files.length && "文件 " + c.files.join("、"),
+        c.terms.length && "描述 " + c.terms.join("、"), c.workspace && "工作区匹配", "优先级 " + c.priority,
+        c.tie && "候选并列", c.downgraded_reason && routeReasons[c.downgraded_reason],
+      ].filter(Boolean).join(" · ");
+      return `<div><strong>#${escapeHtml(c.rank)} ${escapeHtml(c.target)}</strong>
+        <p class="hint">${escapeHtml(why)}</p></div>`;
+    }).join("")}</div>`;
+}
+
+function regressionResult(report) {
+  const pass = n => report.scored ? `${n}/${report.scored} 通过` : "无计分用例";
+  return `<div class="row-wrap">
+    ${badge("已保存 · " + pass(report.passed_before))}
+    ${report.passed_after == null ? "" : badge("草稿 · " + pass(report.passed_after), "accent")}
+    ${badge(`${report.unscored} 条未计分`)}</div>
+    <p class="hint">只检验给定意图下的行为。排名仅显示前五，规则首选不代表模型推荐。</p>
+    ${report.cases.map(row => {
+      const side = row.after || row.before;
+      const delta = row.changes;
+      const changes = delta ? [
+        ...delta.ranks.map(r => {
+          if (r.outside_top_five === "before") return `${r.target} · 未进前五 → 第 ${r.after} 位`;
+          if (r.outside_top_five === "after") return `${r.target} · 第 ${r.before} 位 → 未进前五`;
+          if (r.before == null) return `新增命中 ${r.target} · 第 ${r.after} 位`;
+          return r.after == null ? `不再命中 ${r.target}` : `${r.target} · ${r.before} → ${r.after}`;
+        }),
+        ...delta.evidence.map(t => `${t} 匹配依据变化`),
+        ...delta.changed.map(k => routeNames[k] + "变化"),
+      ] : [];
+      return `<details class="evidence"><summary>${escapeHtml(row.id)}
+        ${side.passed == null ? badge("未计分") : side.passed ? badge("通过","ok") : badge("未通过","bad")}
+        ${changes.length ? badge("有变化","warn") : ""} ${badge(routeReasons[side.decision])}</summary>
+        ${changes.length ? `<p class="hint">${escapeHtml(changes.join(" · "))}</p>` : ""}
+        <div class="grid-2">${regressionSide("已保存", row.before)}
+          ${row.after ? regressionSide("草稿", row.after) : ""}</div></details>`;
+    }).join("")}`;
+}
+
+function parseRegression(text) {
+  if (new TextEncoder().encode(text).length > 262144) throw new Error("用例集超过 256 KiB。");
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { throw new Error("请检查用例集的 JSON 格式。"); }
+  if (!Array.isArray(parsed?.cases) || (Object.hasOwn(parsed, "overrides") && !Array.isArray(parsed.overrides))
+      || Object.keys(parsed).some(k => !["cases", "overrides"].includes(k))) {
+    throw new Error("只接受 cases 数组和可选的 overrides 数组。");
+  }
+  const {cases, overrides = []} = parsed;
+  if (cases.length > 100 || overrides.length > 32) throw new Error("最多 100 条用例和 32 条规则改动。");
+  if (new Set(cases.map(c => c?.id)).size !== cases.length) throw new Error("用例编号重复，请核对后再运行。");
+  return {cases, overrides};
+}
+
+function bindRegression() {
+  const key = JSON.stringify(roots);
+  const editor = byId("batch-json");
+  const output = byId("regression-result");
+  const save = byId("batch-export");
+  const count = byId("batch-count");
+  let validated;
+  const invalidate = () => {
+    validated = null;
+    save.disabled = true;
+    output.innerHTML = "";
+    regressionDrafts.set(key, editor.value);
+    try {
+      const {cases, overrides} = parseRegression(editor.value);
+      count.textContent = `${cases.length} 条用例 · ${overrides.length} 条规则草稿`;
+    } catch (error) { count.textContent = error.message; }
+  };
+  const setBatch = (data) => {
+    let value = JSON.stringify(data, null, 2);
+    if (new TextEncoder().encode(value).length > 262144) value = JSON.stringify(data);
+    parseRegression(value);
+    editor.value = value;
+    invalidate();
+  };
+  editor.value = regressionDrafts.get(key) || JSON.stringify({cases:[], overrides:[]}, null, 2);
+  editor.oninput = invalidate;
+  invalidate();
+  submitForm(byId("case-builder"), async data => {
+    const batch = parseRegression(editor.value);
+    const item = {id:data.get("id").trim(), query:data.get("query"), paths:splitLines(data.get("paths"))};
+    for (const name of ["intent","sticky"]) if (data.get(name)) item[name] = data.get(name);
+    if (data.get("suppressed")) item.suppressed = [data.get("suppressed")];
+    const expected = {};
+    for (const name of ["first","decision","target"]) {
+      const value = data.get(name);
+      if (value) expected[name] = value === "-" ? null : value;
+    }
+    if (Object.keys(expected).length) item.expected = expected;
+    batch.cases.push(item);
+    setBatch(batch);
+    return "用例已加入，可在 JSON 中继续编辑。";
+  }, "正在加入用例…");
+  const form = byId("rule-builder");
+  const rule = field(form, "rule");
+  const selected = () => regressionTargets().find(t => t.value === rule.value)?.item;
+  rule.onchange = () => {
+    const item = selected();
+    byId("rule-editor").innerHTML = item ? activationFields(item.activation, item.scope === "project", true) : "";
+    if (item) bindActivationForm(form);
+  };
+  submitForm(form, async data => {
+    const item = selected();
+    if (!item) throw new Error("请选择待比较的可见定义。");
+    const batch = parseRegression(editor.value);
+    const original = {mode:"explicit", when:"", workspaces:[], file_globs:[], priority:0,
+      keywords:[], workspace_trigger:false, ...item.activation};
+    const proposed = readActivation(data);
+    const activation = {};
+    for (const [k,v] of Object.entries({keywords:[],workspace_trigger:false,...proposed})) {
+      if (JSON.stringify(v) !== JSON.stringify(original[k])) activation[k] = v;
+    }
+    if (proposed.mode === "explicit") {
+      for (const k of Object.keys(activation)) if (k !== "mode") delete activation[k];
+    }
+    if (activation.workspaces?.some(w => /^[~/\\]|:/.test(w))) {
+      throw new Error("规则草稿请使用项目相对路径或用户级目录名。");
+    }
+    if (!Object.keys(activation).length) throw new Error("请先修改至少一项规则。");
+    batch.overrides = batch.overrides.filter(x => x.target !== rule.value);
+    batch.overrides.push({target:rule.value,activation});
+    setBatch(batch);
+    return "已加入规则草稿，磁盘定义保持不变。";
+  }, "正在加入规则草稿…");
+  const file = byId("batch-file");
+  byId("batch-import").onclick = () => file.click();
+  file.onchange = () => perform(async () => {
+    const source = file.files?.[0];
+    if (!source) return;
+    file.value = "";
+    if (source.size > 262144) throw new Error("导入文件超过 256 KiB。");
+    const imported = parseRegression(new TextDecoder("utf-8",{fatal:true}).decode(await source.arrayBuffer()));
+    const current = parseRegression(editor.value);
+    setBatch({cases:[...current.cases,...imported.cases], overrides:[...current.overrides,...imported.overrides]});
+    return "已追加本地用例。";
+  }, "正在读取用例…");
+  byId("run-regression").onclick = () => perform(async () => {
+    invalidate();
+    const payload = parseRegression(editor.value);
+    if (!payload.cases.length) throw new Error("请先添加或导入用例。");
+    const text = editor.value;
+    const report = await call("studio_overview_action", {operation:"route_regression", ...payload});
+    if (editor.value !== text || JSON.stringify(roots) !== key) return;
+    output.innerHTML = regressionResult(report);
+    validated = {text, payload};
+    save.disabled = false;
+  }, "只读比较路由规则…");
+  save.onclick = () => {
+    if (!validated || validated.text !== editor.value || key !== JSON.stringify(roots)) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(validated.payload)], {type:"application/json"}));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "route-cases.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    toast("已请求导出。若宿主不支持下载，可复制 JSON 手动保存。");
+  };
+}
+
 function routeHistoryRows(entries) {
   const reasons = {
     recommend: "仅推荐", sticky: "沿用常驻", suppressed: "已退出，不再推荐",
@@ -2431,7 +2674,8 @@ function renderOverview() {
           <div><button type="submit" class="btn-primary">只读试测</button></div>
         </form>
         <div id="route-result" class="stack-sm" aria-live="polite"></div>
-      </div></div>` : ""}
+      </div></div>
+      ${regressionPanel()}` : ""}
     <div class="card"><div class="card-head"><h3>Antigravity 与 Codex 快捷入口</h3><span class="card-sub">MCP Resources 与 Prompts 实时生效</span></div>
       <div class="card-body">
         ${snapshot.modules.roles
@@ -2502,6 +2746,7 @@ function renderOverview() {
       refresh.textContent = "刷新记录";
     }, "正在读取本项目路由历史…");
   }
+  if (snapshot.modules.roles) bindRegression();
   if (snapshot.modules.roles) submitForm(byId("route-preview"), async (data) => {
     const result = byId("route-result");
     result.textContent = "";

@@ -46,6 +46,7 @@ from agent_workshop.roles.registry import (
     update_role,
     update_team,
 )
+from agent_workshop.roles.regression import MAX_BATCH_BYTES, run_route_regression
 from agent_workshop.roles.route_history import route_interaction
 from agent_workshop.roles.session import activate_session, deactivate_session, get_active_session
 from agent_workshop.roles.team_runner import inspect_team_state, run_team
@@ -154,6 +155,56 @@ def _print_preview(report: dict[str, Any]) -> None:
     print("Skill and reference listings do not indicate execution or reading.")
 
 
+def _read_route_cases(source: str) -> dict[str, Any]:
+    if source == "-":
+        raw = sys.stdin.buffer.read(MAX_BATCH_BYTES + 1)
+    else:
+        path = Path(source).expanduser()
+        if path.as_posix().startswith("//") or path.is_symlink() or not path.is_file():
+            raise RolesError("Select a regular local JSON file.")
+        with path.open("rb") as stream:
+            raw = stream.read(MAX_BATCH_BYTES + 1)
+    if len(raw) > MAX_BATCH_BYTES:
+        raise RolesError("Regression input exceeds 256 KiB.")
+
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise RolesError("Duplicate JSON field in route cases.")
+        return dict(pairs)
+
+    try:
+        data = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        raise RolesError("Expected a UTF-8 JSON regression file.") from None
+    if (not isinstance(data, dict) or "cases" not in data or data.keys() - {"cases", "overrides"}
+            or not isinstance(data.get("overrides", []), list)):
+        raise RolesError("Provide cases and optional overrides.")
+    return data
+
+
+def _print_regression(report: dict[str, Any]) -> None:
+    print(f"Scored {report['scored']} of {report['total']}, passed {report['passed_before']}"
+          + (f" → {report['passed_after']}" if report["passed_after"] is not None else ""))
+    for row in report["cases"]:
+        print(row["id"])
+        for stage in ("before", "after"):
+            result = row[stage]
+            if result is None:
+                continue
+            verdict = {None: "unscored", True: "pass", False: "fail"}[result["passed"]]
+            print(f"  {stage} [{verdict}] first={result['first']} decision={result['decision']}"
+                  f" target={result['target']} reason={result['reason']}")
+            for c in result["candidates"]:
+                print(f"    #{c['rank']} {c['target']} priority={c['priority']} signals={c['signals']}"
+                      f" keywords={c['keywords']} terms={c['terms']} files={c['files']} tie={c['tie']}")
+            for key in result["outside_top_five"]:
+                print(f"    {key}: outside top five")
+            for issue in result["issues"]:
+                print(f"    {issue['field']}: {issue['reason']}")
+        if row["changes"]:
+            print("  changes", json.dumps(row["changes"], ensure_ascii=False))
+
+
 def register_role_subcommands(subparsers: argparse._SubParsersAction) -> None:
     """Attach the role commands to an existing CLI parser."""
     role = subparsers.add_parser("role", help="Manage role definitions and lessons.")
@@ -240,6 +291,9 @@ def register_role_subcommands(subparsers: argparse._SubParsersAction) -> None:
     activate.add_argument("--team", action="store_true")
     active = commands.add_parser("active", help="Show the active role or team and live context.")
     deactivate = commands.add_parser("deactivate", help="End a conversation's role session.")
+    regression = commands.add_parser("route-regression", help="Compare saved rules with in-memory edits.")
+    regression.add_argument("--input", required=True, help="Local UTF-8 JSON case file or - for stdin.")
+    regression.add_argument("--user-only", action="store_true", help="Ignore project definitions.")
     route = commands.add_parser("route", help="Recommend a role or team for a conversation.")
     route.add_argument("--query", default="")
     route.add_argument("--tag", action="append", dest="tags", default=[],
@@ -385,6 +439,12 @@ def _run_role(args: argparse.Namespace) -> int:
             )
             if result is None:
                 result = {"active": False}
+        elif args.role_command == "route-regression":
+            result = run_route_regression(
+                **_read_route_cases(args.input), project_root=None if args.user_only else project,
+                user_root=user_dir, trusted_projects=cfg.roles.trusted_auto_activation_projects,
+                extra_patterns=cfg.secret_guard.extra_patterns,
+            )
         elif args.role_command == "route":
             result = route_interaction(
                 client_id=args.client_id, session_handle=args.session_handle,
@@ -416,6 +476,8 @@ def _run_role(args: argparse.Namespace) -> int:
     elif args.role_command == "list":
         for role in result:
             print(f"{role['name']} [{role['scope']}] {role['description']}")
+    elif args.role_command == "route-regression":
+        _print_regression(result)
     elif args.role_command == "health":
         for client, state in result["clients"].items():
             print(f"{client} [{state['status']}] host recognition: {state['recognition']}")

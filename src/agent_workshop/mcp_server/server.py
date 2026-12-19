@@ -106,6 +106,7 @@ from agent_workshop.roles import (
     recall_lessons,
     record_lesson,
     rollback_lessons,
+    run_route_regression,
     undo_lesson,
     update_role,
     update_team,
@@ -255,12 +256,23 @@ def _check_operation_fields(
         raise InvalidParamsError(f"Missing required arguments for {operation!r}: {fields}.")
 
 
+_OVERVIEW_FIELDS = {
+    "role_health": (set(), {"target"}),
+    "route_regression": ({"cases"}, {"overrides"}),
+}
+
+
 def _validate_operation(tool: str, arguments: dict[str, Any]) -> set[str] | None:
     """Check caller-supplied fields before defaults and select the applicable schema fields."""
-    if tool == "studio_overview_action" and arguments.get("operation") == "role_health":
-        allowed = {"operation", "target", "project_root", "user_root", "user_only"}
-        _check_operation_fields("role_health", arguments, allowed, set())
-        return allowed
+    if tool == "studio_overview_action":
+        operation = arguments.get("operation")
+        if isinstance(operation, str) and operation in _OVERVIEW_FIELDS:
+            mandatory, optional = _OVERVIEW_FIELDS[operation]
+            allowed = {"operation", "project_root", "user_root", "user_only"} | mandatory | optional
+            _check_operation_fields(operation, arguments, allowed, mandatory)
+            return allowed
+        if {"cases", "overrides"}.intersection(arguments):
+            raise InvalidParamsError("cases and overrides apply only to route_regression.")
     if tool in _JOBS_OPERATIONS:
         return _validate_job_operation(tool, arguments)
     if tool == "role_session":
@@ -1025,6 +1037,7 @@ class AgentWorkshopMCPServer:
         target_path: str | None = None, memory_root: str | None = None,
         strict: bool = False, plugin_dir: str | None = None, user_only: bool = False,
         target: str = "antigravity", query: str = "", paths: Sequence[str] = (),
+        cases: list[dict[str, Any]] | None = None, overrides: list[dict[str, Any]] | None = None,
     ) -> _ToolResult:
         if operation != "route_preview" and (query or paths):
             raise InvalidParamsError("query and paths apply only to route_preview.")
@@ -1040,9 +1053,15 @@ class AgentWorkshopMCPServer:
             ), False
         if target != "antigravity":
             raise InvalidParamsError("target applies only to sync_shortcuts and role_health.")
-        if operation in ("route_preview", "route_history"):
+        if operation in ("route_preview", "route_history", "route_regression"):
             if not cfg.modules.roles:
                 raise RolesError("Module 'roles' is disabled in configuration.")
+            if operation == "route_regression":
+                return run_route_regression(
+                    cases or [], overrides=overrides, project_root=project_root, user_root=user_root,
+                    trusted_projects=cfg.roles.trusted_auto_activation_projects,
+                    extra_patterns=cfg.secret_guard.extra_patterns,
+                ), False
             if operation == "route_history":
                 if project_root is None:
                     raise RolesError("Select a project to inspect its routing history.")

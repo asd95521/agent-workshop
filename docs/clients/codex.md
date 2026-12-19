@@ -56,6 +56,10 @@ priority = 10
 trusted_auto_activation_projects = []
 ```
 
+### 批量路由回归
+
+在 **总览 → 批量路由回归** 添加脱敏用例与规则草稿，比较修改前后的前五候选、匹配依据和模拟决策。也可用 `agent-workshop role route-regression --input cases.json --json`。见[用例格式与计分规则](../architecture.md#批量路由回归)。旧服务缺少此操作时请使用同版本 CLI。
+
 ### 专员健康检查
 
 在 Studio **总览** 点「检查专员健康」，或运行 `agent-workshop role health --target codex --json`。检查结果区分绑定技能、资料索引、快捷入口与宿主识别。找不到某个技能时，先核对[检查范围](../architecture.md#按需检查专员与编队)和实际安装位置。
