@@ -126,7 +126,32 @@ CLI 与 MCP 共用 [`route_session`](../src/agent_workshop/roles/session.py)。�
 
 ### 双端快捷入口
 
-`agent-workshop role sync-shortcuts` 默认选择 `all`。Studio 应用内的 `studio_overview_action(operation="sync_shortcuts", target="all")` 显式选择双端，省略 `target` 时默认 `antigravity`。两者共用[同步器](../src/agent_workshop/mcp_server/studio.py)，在同一把锁内从可见定义生成入口，按用户或项目归属更新。双端结果按 `clients` 分列，默认位置缺少一端时可跳过该端（`skipped`），部分写入失败时检查 `partial_failure` 和各端错误。
+Studio 的「同步双端入口」和总览中的「选择并预览快捷入口」打开同一窗口。默认选择双端、仅新增，初始没有勾选项。按作用域、类型或名称筛选后勾选目标，点「预览变更」，核对逐端文件和差异，再单独确认。更改选择后需重新预览。筛选会保留其他已选项，请核对已选计数。选择编队不会隐式选中成员。
+
+#### 选择性同步
+
+CLI 示例假设用户级专员 `reader` 与项目级编队 `panel` 均已创建。重复 `--select` 增加目标。先预览，将结果中的 `plan_hash` 填入执行命令。更新和清理需要各自的预览，指纹不能互换。
+
+```sh
+agent-workshop role sync-preview --target all --select role:user:reader --select team:project:panel --json
+agent-workshop role sync-apply --target all --select role:user:reader --select team:project:panel --expected-plan-hash "REPLACE_WITH_PLAN_HASH" --confirm --json
+```
+
+| 操作模式 | 范围和确认 |
+| --- | --- |
+| `add` | 默认模式。只新增选中目标缺少的入口，已有文件全部保留 |
+| `update` | 新增缺项并更新选中目标中归属及摘要可核验、内容有变化的入口。与 `add` 一样不扫描或清理过期文件 |
+| `cleanup` | 单独核对所选客户端的完整定义，禁止同时传选择项。仅删除已失效的托管入口文件。执行时须同时给出 `--confirm` 和 `--confirm-cleanup` |
+
+- CLI 目标默认 `all`。`--target codex` 或 `--target antigravity` 只处理一端。`--user-only` 只处理用户级。CLI 可用 `--plugin-dir` 与 `--codex-skills-dir` 指定安装位置。双端默认目录缺一端会标记 `skipped`，显式选择的客户端或指定目录缺失则报错。
+- Studio 复用 `studio_overview_action` 的 `sync_preview` 和 `sync_apply`，显式传 `target`、`mode` 和 `selection`。省略 `target` 时沿用 Antigravity。应用操作使用服务端配置的目标目录，不接受自定义写路径。确认时传回原输入、`expected_plan_hash` 和 `confirm=true`。清理还需 `confirm_cleanup=true`。旧服务不支持时请使用同版本 CLI，不会自动改用全量写入。
+- 预览不写文件或创建目标目录。先核对全部用户和当前项目定义的重名、归属与长名称，再筛选。只展示相对路径、变动区域和增删行数（不计摘要行），不输出本机文件正文。手改、无摘要、非托管、目录已有其他内容或归属不符时保留。命名冲突须先处理，不能仅通过取消勾选另一方来绕过。
+- 指纹覆盖项目、定义根、客户端位置、已选目标、操作模式、模板渲染结果、目标文件原始字节或缺失状态及操作清单。确认后在共用同步锁内重建计划，`stale` 表示没有执行原计划。每次写入前再次检查路径、归属和内容。外部程序仍可能在最后检查和替换之间修改文件。
+- 文件逐个原子替换，跨客户端不保证事务性。执行遇错时停止，检查 `written`、`removed`、`failed` 和 `not_run` 记录，再重新预览剩余变更。发生错误或结果不明时，先核对两端实际状态。
+
+#### 兼容的全量同步
+
+`agent-workshop role sync-shortcuts` 会执行全量写入和过期清理，默认选择 `all`。旧版 Studio 应用内的 `studio_overview_action(operation="sync_shortcuts", target="all")` 显式选择双端，省略 `target` 时默认 `antigravity`。两者共用[同步器](../src/agent_workshop/mcp_server/studio.py)，在同一把锁内从可见定义生成入口，按用户或项目归属更新。双端结果按 `clients` 分列，默认位置缺少一端时可跳过该端（`skipped`），部分写入失败时检查 `partial_failure` 和各端错误。
 
 - [Antigravity](clients/antigravity.md) 在插件的 `skills/` 与 `agents/` 生成技能和 Agent 入口，由插件规则引导首轮路由。
 - [Codex](clients/codex.md#首轮路由与常驻协作) 在 `~/.codex/skills` 生成托管技能，跳过 `.system`、手写技能和 `sha256` 校验不符的文件。由 `custom-roles-teams` 技能或用户级规则引导首轮路由。

@@ -722,9 +722,9 @@ class StudioAppTests(unittest.TestCase):
         self.assertIn("同步双端入口", template)
         for button in ("quick-sync", "sync-shortcuts"):
             self.assertIn(f'byId("{button}").onclick = syncShortcuts', code)
-        self.assertIn('call("studio_overview_action", { operation: "sync_shortcuts", target: "all" })', code)
-        for key in ("partial_failure", "skipped_modified", "skipped_unmanaged", "removed_files",
-                    "written_files", "synced_roles", "synced_teams"):
+        self.assertNotIn('operation: "sync_shortcuts"', code)
+        for key in ("sync_preview", "sync_apply", "expected_plan_hash", "confirm_cleanup",
+                    "written_files", "removed_files", "not_run"):
             self.assertIn(key, code)
 
     def test_packaged_studio_rendering_contract(self) -> None:
@@ -1106,29 +1106,80 @@ clearTimeout(toastTimer);
 """)
 
     @unittest.skipUnless(shutil.which("node"), "Studio interaction checks use the Node build runtime")
-    def test_both_shortcut_buttons_show_client_results(self) -> None:
+    def test_both_shortcut_buttons_require_selection_preview_and_fresh_confirmation(self) -> None:
         self.run_studio_checks(r"""
-reply = () => ({user_root:"user", modules:{roles:true}});
+const info = {user_root:"user", modules:{roles:true}, roles:[{name:"reader",scope:"user"}],
+              teams:[{name:"board",scope:"user",members:["reader"]}]};
+reply = () => info;
 await new Promise(resolve => setImmediate(resolve));
-const ok = {status:"ok", synced_roles:["reader"], synced_teams:["panel"], written_files:["new"],
-            removed_files:["old"], skipped_unmanaged:["<own>"], skipped_modified:["manual"]};
 renderOverview();
-for (const [id, other] of [["quick-sync", {status:"skipped", reason:"missing"}],
-                           ["sync-shortcuts", {status:"error", error:"<failed>"}]]) {
-  reply = () => ({...ok, clients:{antigravity:other, codex:ok}, partial_failure:other.status === "error"});
-  byId("sync-dialog").open = false;
+const dialog = byId("sync-dialog");
+const choices = ["role:user:reader","team:user:board"].map(value => ({value,parentElement:{hidden:false}}));
+byId("sync-choices").querySelectorAll = () => choices;
+const result = byId("sync-report");
+const hash = "d".repeat(64);
+const setup = () => {
+  byId("sync-client").value = "all";
+  byId("sync-mode").value = "add";
+  byId("sync-kind").value = "all";
+  byId("sync-scope").value = "all";
+  byId("sync-filter").value = "";
+  choices.forEach(c => {c.checked = false; c.parentElement.hidden = false;});
+};
+const report = args => ({...args,can_apply:true,plan_hash:hash,status:"preview",planned:1,
+  written_files:[],removed_files:[],clients:{codex:{status:"ready"},antigravity:{status:"skipped"}},
+  files:[{client:"codex",key:"team:user:board",path:"<board>/SKILL.md",status:"planned",
+          action:args.mode==="cleanup"?"remove":"add",diff:{sections:["body"],added_lines:1,removed_lines:0}},
+         {client:"codex",key:"role:user:reader",path:"manual",status:"kept",action:"modified"}]});
+reply = args => args.operation === "sync_apply" ? {...report(args),status:"stale",can_apply:false} : report(args);
+for (const id of ["quick-sync","sync-shortcuts"]) {
+  calls.length = 0;
+  setup();
+  dialog.open = false;
   await byId(id).onclick();
-  assert.equal(calls.at(-1).name, "studio_overview_action");
-  assert.equal(calls.at(-1).arguments.operation, "sync_shortcuts");
-  assert.equal(calls.at(-1).arguments.target, "all");
-  assert.equal(byId("sync-dialog").open, true);
-  const html = byId("sync-result").innerHTML;
-  for (const text of ["Antigravity", "Codex", other.status, ">ok<", "&lt;own&gt;", "manual",
-                      "reader", "panel", "new", "old",
-                      other.reason || "&lt;failed&gt;", "写入 1", "清理 1"]) assert.ok(html.includes(text), text);
-  assert.match(html, /已保留手工修改或缺少可靠摘要/);
-  assert.equal(html.includes("部分同步失败"), other.status === "error");
+  assert.equal(dialog.open,true);
+  assert.equal(byId("sync-preview").disabled,true);
+  await byId("sync-preview").onclick();
+  assert.equal(calls.length,0);
+  byId("sync-kind").value = "team";
+  byId("sync-kind").onchange();
+  byId("sync-all").onclick();
+  assert.equal(byId("sync-preview").disabled,false);
+  await byId("sync-preview").onclick();
+  const base = {...roots,target:"all",mode:"add",selection:["team:user:board"]};
+  assert.deepEqual(calls,[{name:"studio_overview_action",arguments:{...base,operation:"sync_preview"}}]);
+  for (const text of ["Antigravity","Codex","默认目录未找到","&lt;board&gt;","手工修改","待确认","确认写入"])
+    assert.ok(result.innerHTML.includes(text),text);
+  const old = byId("sync-apply").onclick;
+  byId("sync-clear").onclick();
+  await old();
+  assert.equal(calls.length,1);
+  byId("sync-all").onclick();
+  await byId("sync-preview").onclick();
+  await byId("sync-apply").onclick();
+  assert.deepEqual(calls.at(-1).arguments,{...base,operation:"sync_apply",confirm:true,expected_plan_hash:hash});
+  assert.match(result.innerHTML,/计划已变化/);
+  await byId("sync-apply").onclick();
+  assert.equal(calls.length,3);
 }
+byId("sync-mode").value = "cleanup";
+byId("sync-mode").onchange();
+assert.equal(byId("sync-selection").hidden,true);
+await byId("sync-preview").onclick();
+assert.deepEqual(calls.at(-1).arguments.selection,[]);
+byId("confirm-cleanup").checked = false;
+await byId("sync-apply").onclick();
+assert.equal(calls.at(-1).arguments.operation,"sync_preview");
+byId("confirm-cleanup").checked = true;
+byId("confirm-cleanup").onchange();
+await byId("sync-apply").onclick();
+assert.equal(calls.at(-1).arguments.confirm_cleanup,true);
+assert.equal(calls.at(-1).arguments.operation,"sync_apply");
+reply = () => ({error:"unsupported <action>"});
+await byId("sync-preview").onclick();
+assert.match(result.innerHTML,/旧服务/);
+assert.ok(result.innerHTML.includes("&lt;action&gt;"));
+assert.equal(calls.some(c => c.arguments.operation === "sync_shortcuts"),false);
 clearTimeout(toastTimer);
 """)
 
@@ -1136,8 +1187,8 @@ clearTimeout(toastTimer);
     def test_studio_requests_and_lesson_conflict_handling(self) -> None:
         self.run_studio_checks(r"""
 const info = {user_root:"user", project_root:"project", modules:{roles:true}, roles:[], teams:[], templates:{roles:[]}};
-reply = args => ({...info, project_root: args.project_root, synced_roles:[], synced_teams:[],
-                  clients:{antigravity:{status:"ok"}, codex:{status:"ok"}}});
+reply = args => ({...info, ...args, status:"preview",plan_hash:"a".repeat(64),can_apply:false,planned:0,
+                  files:[],clients:{antigravity:{status:"ready"}, codex:{status:"ready"}}});
 const tick = () => new Promise(resolve => setImmediate(resolve));
 await tick();
 assert.equal(calls[0].arguments.user_only, true);
@@ -1155,6 +1206,11 @@ await manage("load", bot);
 tab = "teams";
 await manage("load", bot);
 await byId("quick-sync").onclick();
+assert.equal(calls.length, 3);  // Opening the selector is local, even on an empty catalog.
+byId("sync-mode").value = "cleanup";
+byId("sync-mode").onchange();
+await byId("sync-preview").onclick();
+assert.equal(calls.at(-1).arguments.operation, "sync_preview");
 assert.deepEqual(calls.map(c => c.name), [
   "studio_snapshot", "studio_role_manage", "studio_team_manage", "studio_overview_action",
 ]);

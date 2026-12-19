@@ -2231,46 +2231,206 @@ function renderInboxItem(item, status, offset) {
   }
 }
 
-function renderShortcutReport(report) {
-  const counts = (item) => [
-    `专员 ${item.synced_roles?.length ?? 0}`, `编队 ${item.synced_teams?.length ?? 0}`,
-    `写入 ${item.written_files?.length ?? 0}`, `清理 ${item.removed_files?.length ?? 0}`,
-    `跳过未托管 ${item.skipped_unmanaged?.length ?? 0}`, `保留修改或缺少摘要 ${item.skipped_modified?.length ?? 0}`,
-  ].map(escapeHtml).join(" · ");
-  const clients = [["antigravity", "Antigravity"], ["codex", "Codex"]];
-  byId("sync-result").innerHTML = `
-    ${report.partial_failure ? '<div class="callout warn" role="alert">部分同步失败，请检查下方错误后重试。</div>' : ""}
-    <p>合计 · ${counts(report)}</p>
-    ${report.skipped_modified?.length ? '<p class="callout warn">已保留手工修改或缺少可靠摘要的旧入口。请先核对差异并备份。确认需要重新生成时，将原件移出入口目录后再同步。</p>' : ""}
-    ${clients.map(([key, label]) => {
-      const item = report.clients[key];
-      const tone = { ok: "ok", skipped: "warn", error: "bad" }[item.status];
-      const reason = item.reason || item.error;
-      return `<section class="callout ${tone} stack-sm">
-        <div class="row-wrap"><strong>${label}</strong>${badge(item.status, tone)}</div>
-        ${reason ? `<p>${escapeHtml(reason)}</p>` : ""}
-        ${item.status === "skipped" ? "" : `<p class="detail-path">${escapeHtml(item.plugin_dir || item.skills_dir)}</p>
-          <p>${counts(item)}</p>
-          ${item.written_files?.length || item.removed_files?.length ? `<details>
-            <summary class="summary-toggle">查看同步明细</summary>
-            ${reportList("已同步专员", item.synced_roles)}
-            ${reportList("已同步编队", item.synced_teams)}
-            ${reportList("写入文件", item.written_files)}
-            ${reportList("清理文件", item.removed_files)}
-          </details>` : ""}
-          ${reportList("已跳过未托管的入口", item.skipped_unmanaged)}
-          ${reportList("已保留手动修改或缺少可靠摘要的入口", item.skipped_modified)}`}
-      </section>`;
-    }).join("")}`;
-  byId("sync-dialog").showModal();
+const syncActions = {
+  add: "新增", update: "可更新", same: "内容相同", modified: "手工修改或摘要异常",
+  unsigned: "旧版无摘要", unmanaged: "未托管", conflict: "名称冲突", remove: "清理过期入口",
+};
+const syncStates = {
+  planned: "待确认", kept: "保留", written: "已写入", removed: "已清理",
+  failed: "失败", not_run: "未执行",
+};
+const syncReasons = {
+  no_owner:"归属不明", other_owner:"其他项目或作用域", populated_directory:"目录已有其他文件",
+  slug_collision:"多个定义映射到同一入口", changed_or_unsafe:"写入前文件或路径已变化", io_error:"文件操作失败",
+};
+const syncOutcomes = {
+  blocked:"存在名称冲突。请先处理冲突，再次预览。", stale:"计划已变化，本次没有写入。请重新预览并确认。",
+  partial:"部分文件已完成，后续操作已停止。请重新预览，只补未完成项。",
+  failed:"执行失败，后续文件未执行。请核对文件状态后重新预览。",
+};
+
+function syncItems() {
+  return [["role", snapshot.roles], ["team", snapshot.teams]].flatMap(([kind, items]) =>
+    visibleItems(items).map(item => ({kind, name:item.name, scope:item.scope, shadowed:item.shadowed,
+      key:`${kind}:${item.scope}:${item.name}`})));
+}
+
+function syncSelector(items) {
+  const select = (id, label, options) => `<label class="field"><span class="field-label">${label}</span>
+    <select id="${id}">${buildOptions(options.map(([value,label]) => ({value,label})), options[0][0])}</select></label>`;
+  return `<div class="grid-2">
+    ${select("sync-client", "客户端", [["all","双端"],["codex","Codex"],["antigravity","Antigravity"]])}
+    ${select("sync-mode", "操作范围", [["add","仅新增"],["update","新增并更新所选入口"],["cleanup","单独清理过期入口"]])}
+  </div>
+  <div class="stack-sm" id="sync-selection">
+    <p class="hint">仅处理勾选的定义。选编队不会同步成员。不会清理未选项。</p>
+    <div class="grid-2">
+      ${select("sync-scope", "作用域", [["all","全部作用域"],["user","用户级"],...(userOnly ? [] : [["project","项目级"]])])}
+      ${select("sync-kind", "类型", [["all","全部类型"],["role","专员"],["team","编队"]])}
+    </div>
+    <label class="field"><span class="field-label">按名称筛选</span>
+      <input id="sync-filter" type="search" autocomplete="off" placeholder="输入专员或编队名称"></label>
+    <div class="row-wrap">
+      ${btn("选择筛选结果",'id="sync-all" class="btn-secondary btn-sm"')}
+      ${btn("清空选择",'id="sync-clear" class="btn-secondary btn-sm"')}
+      <span id="sync-count" class="hint" aria-live="polite"></span>
+    </div>
+    <div id="sync-choices" class="sync-choices">
+      ${items.map(item => `<label>
+        <input type="checkbox" name="sync-key" value="${escapeHtml(item.key)}">
+        <span>${escapeHtml(item.name)}<small>${scopeText(item.scope)} · ${item.kind === "team" ? "编队" : "专员"}${item.shadowed ? " · 被项目覆盖" : ""}</small></span>
+      </label>`).join("") || '<p class="hint">当前没有可同步的定义。</p>'}
+    </div>
+  </div>
+  <p id="sync-cleanup-warning" class="callout warn" hidden>清理会核对所选客户端上${userOnly ? "用户级" : "用户级及当前项目级"}的全部入口。仅移除定义已不存在且归属和摘要都可核验的文件，不会新增或更新。</p>
+  <div>${btn("预览变更", 'id="sync-preview" class="btn-primary" disabled')}</div>
+  <div class="stack-sm" id="sync-report" aria-live="polite" tabindex="-1"></div>`;
+}
+
+function syncFileRow(row) {
+  const diff = row.diff;
+  const detail = diff && `+${diff.added_lines} / −${diff.removed_lines} 行 · ${diff.sections.map(x => x === "metadata" ? "入口信息" : "正文").join("、")}`;
+  const tone = {failed:"bad",not_run:"warn",written:"ok",removed:"ok",planned:"accent"}[row.status] || "";
+  const reason = (row.action === "update" && row.status === "kept") ? "仅新增模式不会覆盖" : syncReasons[row.reason];
+  return `<li><div class="stack-sm"><div class="row-wrap">
+    ${badge(syncActions[row.action], row.action === "conflict" ? "bad" : "")}${badge(syncStates[row.status],tone)}
+    <strong>${escapeHtml(scopeText(row.scope))}${row.key ? `${row.key.startsWith("team:") ? "编队" : "专员"} · ${escapeHtml(row.key.split(":").at(-1))}` : ""}</strong></div>
+    <span class="detail-path">${escapeHtml(row.path)}</span>
+    ${reason || detail ? `<span class="hint">${escapeHtml([reason,detail].filter(Boolean).join(" · "))}</span>` : ""}
+  </div></li>`;
+}
+
+function syncReport(report) {
+  const preview = report.status === "preview";
+  const message = syncOutcomes[report.status];
+  const kept = report.files.filter(r => r.status === "kept").length;
+  const protectedFiles = report.files.some(r => ["unmanaged","modified","unsigned"].includes(r.action));
+  const totals = preview ? `待确认 ${report.planned} 个文件 · 保留 ${kept} 个` :
+    `已写入 ${report.written_files.length} 个 · 已清理 ${report.removed_files.length} 个 · 保留 ${kept} 个`;
+  return `<div class="row-wrap"><strong>${escapeHtml(totals)}</strong>
+    ${badge(report.plan_hash.slice(0,12))}</div>
+    ${message ? `<div class="callout warn" role="alert">${escapeHtml(message)}</div>` : ""}
+    ${protectedFiles ? '<div class="callout warn">已保留手工修改、缺少可靠摘要或归属不明的入口。需要重新生成时请先核对差异并备份，确认后将原件移出入口目录。</div>' : ""}
+    ${Object.entries(report.clients).map(([client, item]) => {
+      const rows = report.files.filter(f => f.client === client);
+      const counts = Object.entries(syncActions).flatMap(([action, label]) => {
+        const n = rows.filter(row => row.action === action).length;
+        return n ? [label + " " + n] : [];
+      });
+      const changed = rows.filter(row => row.action !== "same");
+      const same = rows.filter(row => row.action === "same");
+      if (item.status === "skipped") return `<p class="callout warn">${escapeHtml(clientLabel(client))} · 默认目录未找到，已跳过</p>`;
+      return `<details class="evidence" open><summary>${escapeHtml(clientLabel(client))} · ${rows.length} 个入口文件</summary>
+        <p class="hint">${escapeHtml(counts.join(" · ") || "没有符合条件的过期文件。")}</p>
+        ${changed.length ? `<ul>${changed.map(syncFileRow).join("")}</ul>` : ""}
+        ${same.length ? `<details><summary class="summary-toggle">查看 ${same.length} 个内容相同的文件</summary>
+          <ul>${same.map(syncFileRow).join("")}</ul></details>` : ""}</details>`;
+    }).join("")}
+    ${preview && !report.can_apply ? '<p class="hint">没有需要执行的文件操作。</p>' : ""}
+    ${preview && report.can_apply ? `<div class="stack-sm sync-approval">
+      ${report.mode === "cleanup" ? '<label class="row-wrap"><input type="checkbox" id="confirm-cleanup">我已逐项核对，同意删除上述过期文件</label>' : ""}
+      <div>${btn(report.mode === "cleanup" ? `确认清理 ${report.planned} 个文件` : `确认写入 ${report.planned} 个文件`,
+        `id="sync-apply" class="${report.mode === "cleanup" ? "btn-danger" : "btn-primary"}" ${report.mode === "cleanup" ? "disabled" : ""}`)}</div>
+    </div>` : ""}`;
 }
 
 function syncShortcuts() {
-  return perform(async () => {
-    const report = await call("studio_overview_action", { operation: "sync_shortcuts", target: "all" });
-    renderShortcutReport(report);
-  }, "正在同步 Antigravity 与 Codex 本地快捷入口…");
+  if (!snapshot.modules.roles || busy) return;
+  const dialog = byId("sync-dialog");
+  const items = syncItems();
+  const requestRoots = {...roots};
+  const scopeKey = JSON.stringify(requestRoots);
+  byId("sync-result").innerHTML = syncSelector(items);
+  const output = byId("sync-report");
+  const mode = byId("sync-mode");
+  const client = byId("sync-client");
+  const preview = byId("sync-preview");
+  const scope = byId("sync-scope");
+  const kind = byId("sync-kind");
+  const filter = byId("sync-filter");
+  const choices = [...byId("sync-choices").querySelectorAll('input[name="sync-key"]')];
+  let version = 0;
+  const selected = () => mode.value === "cleanup" ? [] : choices.filter(c => c.checked).map(c => c.value).sort();
+  const current = () => ({target:client.value, mode:mode.value, selection:selected()});
+  const invalidate = () => {
+    version += 1;
+    output.innerHTML = "";
+    const cleanup = mode.value === "cleanup";
+    byId("sync-selection").hidden = cleanup;
+    byId("sync-cleanup-warning").hidden = !cleanup;
+    preview.textContent = cleanup ? "预览清理清单" : "预览变更";
+    preview.disabled = !cleanup && !selected().length;
+    const shown = choices.filter(c => !c.parentElement.hidden);
+    const hidden = choices.filter(c => c.checked && c.parentElement.hidden).length;
+    byId("sync-count").textContent = `显示 ${shown.length} 项 · 已选 ${selected().length} 项` + (hidden ? `（含 ${hidden} 项未显示）` : "");
+  };
+  const filterList = () => {
+    const search = filter.value.trim().toLowerCase();
+    choices.forEach((c, i) => {
+      const item = items[i];
+      c.parentElement.hidden = (scope.value !== "all" && item.scope !== scope.value)
+        || (kind.value !== "all" && item.kind !== kind.value) || !item.name.includes(search);
+    });
+    invalidate();
+  };
+  byId("sync-all").onclick = () => {
+    for (const c of choices) if (!c.parentElement.hidden) c.checked = true;
+    invalidate();
+  };
+  byId("sync-clear").onclick = () => {
+    for (const c of choices) c.checked = false;
+    invalidate();
+  };
+  scope.onchange = kind.onchange = filter.oninput = filterList;
+  byId("sync-choices").onchange = mode.onchange = client.onchange = invalidate;
+  const request = (data, hash) => perform(async () => {
+    const applying = Boolean(hash);
+    const token = ++version;
+    output.textContent = applying ? "正在复核并执行已确认的操作…" : "正在只读检查文件…";
+    dialog.inert = true;
+    try {
+      if (!dialog.open || JSON.stringify(roots) !== scopeKey) throw new Error("工作区已变化，请重新打开同步窗口。");
+      const args = applying
+        ? {operation:"sync_apply", ...data, expected_plan_hash:hash, confirm:true,
+           ...(data.mode === "cleanup" ? {confirm_cleanup:true} : {})}
+        : {operation:"sync_preview", ...data};
+      const report = await call("studio_overview_action", args, requestRoots);
+      if (token !== version || !dialog.open) return;
+      if (!report.plan_hash || report.target !== data.target || report.mode !== data.mode ||
+          JSON.stringify(report.selection) !== JSON.stringify(data.selection)) {
+        throw new Error("服务返回的计划不匹配，请刷新并核对版本。");
+      }
+      output.innerHTML = syncReport(report);
+      if (!applying && report.status === "preview" && report.can_apply) {
+        const apply = byId("sync-apply");
+        const confirmation = data.mode === "cleanup" ? byId("confirm-cleanup") : null;
+        if (confirmation) confirmation.onchange = () => { apply.disabled = !confirmation.checked; };
+        apply.onclick = () => {
+          if (token !== version || (confirmation && !confirmation.checked)) return;
+          if (JSON.stringify(current()) !== JSON.stringify(data)) return invalidate();
+          return request(data, report.plan_hash);
+        };
+      }
+    } catch (error) {
+      if (token !== version) return;
+      const help = applying ? "执行状态请重新预览核对。" : "请检查客户端目录和服务版本，旧服务可使用同版本 CLI。";
+      output.innerHTML = `<p class="callout warn" role="alert">${escapeHtml(error.message)} ${help}</p>`;
+    } finally {
+      dialog.inert = false;
+    }
+    output.scrollIntoView?.({block:"start"});
+  }, hash ? "正在复核入口…" : "正在预览入口…");
+  preview.onclick = () => {
+    if (mode.value !== "cleanup" && !selected().length) return;
+    return request(current());
+  };
+  dialog.oncancel = event => { if (dialog.inert) event.preventDefault(); };
+  dialog.onclose = () => { version += 1; };
+  invalidate();
+  dialog.showModal();
+  dialog.scrollTop = 0;
 }
+
 
 function routePreviewResult(report) {
   const reasons = {
@@ -2679,9 +2839,9 @@ function renderOverview() {
     <div class="card"><div class="card-head"><h3>Antigravity 与 Codex 快捷入口</h3><span class="card-sub">MCP Resources 与 Prompts 实时生效</span></div>
       <div class="card-body">
         ${snapshot.modules.roles
-          ? `<p class="hint">将当前专员与编队同步到 Antigravity 插件的 <code>skills/</code>、<code>agents/</code> 和 Codex 的 <code>skills/</code>。同步前执行 Secret Guard 检查，跳过未托管的入口。两端都会保留手工修改或缺少可靠摘要的文件，内容相同的文件不重写。</p>
+          ? `<p class="hint">选择客户端和定义，查看逐文件差异，再确认写入。默认只新增。更新会保留手改和缺少可靠摘要的文件。清理过期入口需要单独确认。</p>
             <div class="row-wrap">
-              <button type="button" id="sync-shortcuts" class="btn-primary">同步双端快捷入口</button>
+              <button type="button" id="sync-shortcuts" class="btn-primary">选择并预览快捷入口</button>
             </div>`
           : `<p class="hint">当前配置已关闭 roles 模块。</p>`}
       </div>

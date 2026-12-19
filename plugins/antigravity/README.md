@@ -76,7 +76,9 @@ agent-workshop/
 
 在 `role.toml` 或 `team.toml` 的可选 `[activation]` 中设置 `mode`。默认 `explicit` 仅点名激活，`suggest` 只显示推荐和理由，不主动询问，`auto_session` 在 1.0.2 仅试测，服务端暂停自动激活。项目级自动激活须由用户在 Agent Workshop 全局 `config.toml` 的 `[roles].trusted_auto_activation_projects` 中显式列出项目根目录绝对路径。未授权的项目定义和含项目成员的用户编队最多只能 `suggest`。
 
-总览页默认将专员和编队同步到 Antigravity 插件的 `skills/` 和 `agents/`。双端同步用 `agent-workshop role sync-shortcuts --target all`（CLI 默认值），或由 Studio 应用调用 `studio_overview_action(operation="sync_shortcuts", target="all")`。Codex 快捷技能写入 `~/.codex/skills`。更新定义或规则后重新同步，核对 `clients` 中两端的状态。Codex 还需配置[首轮引导](../../docs/clients/codex.md#首轮路由与常驻协作)。
+在 Studio 总览点「选择并预览快捷入口」，勾选专员或编队。默认双端、仅新增。确认前核对 Antigravity 的 `skills/` 和 `agents/`，以及 Codex 的 `~/.codex/skills`。CLI 可先运行 `agent-workshop role sync-preview --select role:user:reader --json`。更新要选 `--mode update`，清理过期文件须单独预览并再次确认。详见[选择性同步](../../docs/architecture.md#选择性同步)。
+
+旧版全量命令 `agent-workshop role sync-shortcuts --target all` 和旧版 Studio 的 `studio_overview_action(operation="sync_shortcuts", target="all")` 会直接写入并清理过期入口。只想同步部分入口时请使用支持选择性同步的版本。Codex 还需配置[首轮引导](../../docs/clients/codex.md#首轮路由与常驻协作)。
 
 首轮或切换任务时仅调用一次 `role_session(action="route", auto_activate=false, client_id=..., session_handle=..., project_root=..., query=..., paths=..., tags=[...], include_context=false)`。同一任务的普通追问不重复路由。`query` 逐字使用本轮用户原话，不摘要、不改写、不补词。沿用稳定会话标识。`role_session` 和 `studio_open` 必须显式传当前项目根目录的绝对路径 `project_root`，不得用 `.` 或插件目录。`paths` 只传本轮明确相关的项目相对路径。当前对话主模型自行判断，不额外调用模型。只传一个路由标签，确需专员或编队时用 `route:role:<name>` 或 `route:team:<name>`，仅提及、明确排除、不确定、无需时分别用 `route:mention`、`route:excluded`、`route:uncertain`、`route:none`。引用、排版、通用后缀或同名词不足以推荐。显示一行 `route_summary`，仅在推荐时说明与任务相关的理由，不主动询问是否启动。失败或该调用却未调用时明确标注，不推断命中。自动激活已关闭，仅用户明确点名要求激活或主动确认后才手动激活。严禁自动执行 `team_run` 或 `collab_start`。兼容旧版时仅在 `activated=true` 且横幅非空时于回复第一行原样显示 `notice_banner`。
 

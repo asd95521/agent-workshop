@@ -1382,6 +1382,44 @@ class MCPToolTests(unittest.TestCase):
             response = self.request("tools/call", params={"name": tool, "arguments": {**args, **extra}})
             self.assertEqual(response["error"]["code"], -32602)
 
+    def test_selective_sync_mcp_refuses_caller_paths_unrelated_fields_and_stale_plans(self) -> None:
+        user = self.root / "user"
+        skills = self.root / "skills"
+        plugin = self.root / "plugin"
+        plugin.mkdir()
+        (plugin / "plugin.json").write_bytes(b"{}")
+        create_role("reader", scope="user", user_root=user)
+        args = {"user_root": str(user), "user_only": True, "operation": "sync_preview",
+                "selection": ["role:user:reader"], "target": "all"}
+        tool = "studio_overview_action"
+        with patch.dict(os.environ, {studio.CODEX_SKILLS_DIR_ENV: str(skills),
+                                     studio.PLUGIN_DIR_ENV: str(plugin)}):
+            for extra in ({"plugin_dir": str(plugin)}, {"codex_skills_dir": str(skills)},
+                          {"target_path": str(skills)}, {"query": ""}, {"paths": []}, {"confirm": True},
+                          {"expected_plan_hash": "a" * 64}, {"mode": "replace"}, {"selection": [1]},
+                          {"operation": "sync_shortcuts"}, {"operation": "route_preview"},
+                          {"operation": "sync_apply"}, {"operation": "sync_apply", "confirm": True}):
+                response = self.request("tools/call", params={"name": tool, "arguments": {**args, **extra}})
+                self.assertEqual(response["error"]["code"], -32602, extra)
+            for keys in ([], ["role:project:reader"], ["role:user:../unsafe"], ["unknown:user:x"]):
+                self.call_tool(tool, {**args, "selection": keys}, is_error=True)
+            plan = self.call_tool(tool, args)["structuredContent"]
+            self.assertEqual(plan["planned"], 3)
+            self.assertNotIn(self.root.name, str(plan))
+            self.assertFalse(skills.exists())
+            self.assertFalse(self.state_dir.exists())
+            apply = {**args, "operation": "sync_apply", "expected_plan_hash": plan["plan_hash"], "confirm": True}
+            self.call_tool(tool, {**apply, "confirm": False}, is_error=True)
+            self.call_tool(tool, {**apply, "confirm_cleanup": True}, is_error=True)
+            self.assertFalse(skills.exists())
+            result = self.call_tool(tool, apply)["structuredContent"]
+            self.assertEqual(result["status"], "applied")
+            self.assertEqual(len(result["written_files"]), 3)
+            self.assertEqual(self.call_tool(tool, apply)["structuredContent"]["status"], "stale")
+            self.config.write_text("[modules]\nroles=false\n", encoding="utf-8")
+            for request in (args, apply):
+                self.assertIn("disabled", self.call_tool(tool, request, is_error=True)["structuredContent"]["error"])
+
     def test_shortcut_targets_use_server_controlled_codex_directory(self) -> None:
         tools = self.request("tools/list")["result"]["tools"]
         self.assertEqual(len(tools), 26)

@@ -521,9 +521,13 @@ TOOL_DEFINITIONS = [
             "operation": {"type": "string", "enum": [
                 "task_detail", "task_check", "guard_scan", "memory_lint", "sync_shortcuts",
                 "route_preview", "route_history", "role_health", "route_regression",
+                "sync_preview", "sync_apply",
             ]},
             "query": _STRING, "paths": _STRING_ARRAY,
             "cases": _ROUTE_CASES, "overrides": _RULE_OVERRIDES,
+            "mode": {"type": "string", "enum": ["add", "update", "cleanup"]},
+            "selection": _STRING_ARRAY, "expected_plan_hash": _STRING,
+            "confirm": _BOOLEAN, "confirm_cleanup": _BOOLEAN,
             "task_id": _STRING, "target_path": _STRING, "memory_root": _NULLABLE_STRING,
             "target": {"type": "string", "enum": ["antigravity", "codex", "all"],
                        "default": "antigravity"},

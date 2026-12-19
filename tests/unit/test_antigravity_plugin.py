@@ -183,11 +183,12 @@ class AntigravityPluginTests(unittest.TestCase):
                 for marker in (
                     "[activation]", "explicit", "suggest", "auto_session",
                     "trusted_auto_activation_projects", 'action="route"', "auto_activate",
-                    "agent-workshop role sync-shortcuts",
+                    "agent-workshop role sync-preview", "agent-workshop role sync-shortcuts",
                 ):
                     self.assertIn(marker, text)
                 if path in protocols:
-                    for marker in ("workspaces", "file_globs", "priority", "0.176.0", "description"):
+                    for marker in ("agent-workshop role sync-apply", "--expected-plan-hash", "--confirm-cleanup",
+                                   "workspaces", "file_globs", "priority", "0.176.0", "description"):
                         self.assertIn(marker, text)
                     self.assertRegex(text, r"(?:禁止|严禁)自动执行.*team_run.*collab_start")
                 else:

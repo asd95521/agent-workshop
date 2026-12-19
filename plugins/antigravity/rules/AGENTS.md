@@ -15,7 +15,7 @@
 
 ## 专员与编队（role_* / team_*）
 
-1. 查找定义时用 `role_list` 查看索引，仅对需要的专员调用 `role_load`。用户要求刷新双端快捷入口时，用 `agent-workshop role sync-shortcuts --target all`。
+1. 查找定义时用 `role_list` 查看索引，仅对需要的专员调用 `role_load`。同步快捷入口时，先用 `agent-workshop role sync-preview --select role:user:reader --json` 预览，将示例替换为实际目标。默认双端、仅新增，更新需显式指定 `--mode update`。用户核对后，用相同参数执行 `agent-workshop role sync-apply` 并传 `--expected-plan-hash` 和 `--confirm`。过期清理单独用 `--mode cleanup` 预览，省略选择项，执行还需 `--confirm-cleanup`。旧版 `agent-workshop role sync-shortcuts --target all` 会全量写入并清理，不能用来替代局部同步。
 2. `ROLE.md` 定义专员的职责，自动整理经验时禁止改写。`role_evolve` 的候选提案必须经 `secret_guard` 扫描，用户明确审阅同意后才能执行 `promote`。
 3. `collab_check` 做 本地 Git 检查。`team_run` 做多专员语义评审。用 `collab_apply` 写入补丁或执行 `squad` 合并前，须取得用户明确确认。
 

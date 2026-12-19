@@ -75,7 +75,7 @@
             <span class="dot" aria-hidden="true"></span>
             <span>本地服务</span>
           </span>
-          <button type="button" id="quick-sync" class="btn-ghost" title="将当前专员与编队同步到 Antigravity 与 Codex 本地快捷入口" disabled>
+          <button type="button" id="quick-sync" class="btn-ghost" title="选择并预览 Antigravity 与 Codex 快捷入口，确认后写入" disabled>
             <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M8 2.5v7.5m0 0-2.6-2.6M8 10l2.6-2.6M3 12.8h10"/>
             </svg>
@@ -123,10 +123,9 @@
       </div>
     </main>
 
-    <dialog id="sync-dialog" class="card" aria-labelledby="sync-title"
-            style="width:min(640px, 94vw); padding:0; overflow:auto; color:var(--ink-1)">
+    <dialog id="sync-dialog" class="card" aria-labelledby="sync-title">
       <div class="card-head">
-        <h3 id="sync-title">本地快捷入口同步结果</h3>
+        <h3 id="sync-title">选择性同步快捷入口</h3>
         <form method="dialog"><button class="btn-secondary btn-sm">关闭</button></form>
       </div>
       <div id="sync-result" class="card-body"></div>

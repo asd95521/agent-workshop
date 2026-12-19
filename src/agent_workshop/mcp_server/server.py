@@ -57,6 +57,7 @@ from agent_workshop.mcp_server.schemas import (
     validate_arguments,
 )
 from agent_workshop.mcp_server.health import check_role_health
+from agent_workshop.mcp_server.shortcut_sync import shortcut_plan
 from agent_workshop.mcp_server.studio import (
     MCP_APP_MIME_TYPE,
     STUDIO_APP_URI,
@@ -259,6 +260,8 @@ def _check_operation_fields(
 _OVERVIEW_FIELDS = {
     "role_health": (set(), {"target"}),
     "route_regression": ({"cases"}, {"overrides"}),
+    "sync_preview": (set(), {"target", "selection", "mode"}),
+    "sync_apply": ({"expected_plan_hash", "confirm"}, {"target", "selection", "mode", "confirm_cleanup"}),
 }
 
 
@@ -273,6 +276,8 @@ def _validate_operation(tool: str, arguments: dict[str, Any]) -> set[str] | None
             return allowed
         if {"cases", "overrides"}.intersection(arguments):
             raise InvalidParamsError("cases and overrides apply only to route_regression.")
+        if {"selection", "mode", "expected_plan_hash", "confirm", "confirm_cleanup"}.intersection(arguments):
+            raise InvalidParamsError("Selective sync fields apply only to sync_preview and sync_apply.")
     if tool in _JOBS_OPERATIONS:
         return _validate_job_operation(tool, arguments)
     if tool == "role_session":
@@ -1038,12 +1043,20 @@ class AgentWorkshopMCPServer:
         strict: bool = False, plugin_dir: str | None = None, user_only: bool = False,
         target: str = "antigravity", query: str = "", paths: Sequence[str] = (),
         cases: list[dict[str, Any]] | None = None, overrides: list[dict[str, Any]] | None = None,
+        selection: Sequence[str] = (), mode: str = "add", expected_plan_hash: str | None = None,
+        confirm: bool = False, confirm_cleanup: bool = False,
     ) -> _ToolResult:
         if operation != "route_preview" and (query or paths):
             raise InvalidParamsError("query and paths apply only to route_preview.")
         if operation == "role_health":
             return check_role_health(
                 cfg, target=target, project_root=project_root, user_root=user_root, user_only=user_only,
+            ), False
+        if operation in ("sync_preview", "sync_apply"):
+            return shortcut_plan(
+                cfg, operation=operation, target=target, mode=mode, selection=selection,
+                project_root=project_root, user_root=user_root, user_only=user_only,
+                expected_plan_hash=expected_plan_hash, confirm=confirm, confirm_cleanup=confirm_cleanup,
             ), False
         if operation == "sync_shortcuts":
             plugin = Path(plugin_dir).expanduser() if plugin_dir else None
@@ -1052,7 +1065,7 @@ class AgentWorkshopMCPServer:
                 plugin_dir=plugin, user_only=user_only,
             ), False
         if target != "antigravity":
-            raise InvalidParamsError("target applies only to sync_shortcuts and role_health.")
+            raise InvalidParamsError("target applies only to shortcut sync and role_health.")
         if operation in ("route_preview", "route_history", "route_regression"):
             if not cfg.modules.roles:
                 raise RolesError("Module 'roles' is disabled in configuration.")

@@ -60,7 +60,9 @@ description: "启用 roles 的交互对话首轮或上下文不明时，用 role
 | 更新编队 | `agent-workshop team update <name> --activation-mode auto_session --activation-glob "docs/**/*.md"` | Studio 应用内 `studio_team_manage(operation="update", ...)` |
 | 加载编队 | `agent-workshop team load <name>` | Studio 应用内 `studio_team_manage(operation="load", ...)` |
 | 路由 | `agent-workshop role route --client <client> --session <handle> --query "审阅文档" --path docs/guide.md`，`--auto-activate` 在 1.0.2 不生效 | `role_session(action="route", ...)` |
-| 同步双端入口 | `agent-workshop role sync-shortcuts --target all` | Studio 应用内 `studio_overview_action(operation="sync_shortcuts", target="all")` |
+| 预览所选入口 | `agent-workshop role sync-preview --select role:user:reader --json`，按实际目标重复 `--select`。默认双端、仅新增，更新用 `--mode update` | Studio 应用内 `studio_overview_action(operation="sync_preview", target="all", selection=["role:user:reader"])` |
+| 确认所选入口 | 用户核对后用 `agent-workshop role sync-apply`，沿用预览参数，加 `--expected-plan-hash HASH --confirm`。清理需单独用 `--mode cleanup` 预览，省略选择项，执行还需 `--confirm-cleanup` | Studio 应用内 `sync_apply` 沿用预览选项，附 `expected_plan_hash` 和 `confirm=true`，清理另需 `confirm_cleanup=true` |
+| 旧版全量同步 | `agent-workshop role sync-shortcuts --target all` 会直接写入并清理过期入口，不能替代局部同步 | 旧版 Studio 应用内 `studio_overview_action(operation="sync_shortcuts", target="all")` |
 | 常驻会话 | `agent-workshop role activate <name> [--team] --client <client> --session <handle>`，查询和退出用 `active`、`deactivate` 并保留两个标识 | `role_session` |
 | 纠错、撤销、召回 | `agent-workshop role learn` / `undo` / `recall` | `role_learn` 的 `record` / `undo` / `recall` |
 | 创建专员 | `agent-workshop role create <name> --scope project` | `role_create` |

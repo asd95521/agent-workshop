@@ -71,9 +71,9 @@
 
 ### 同步专员与编队快捷入口
 
-在 **总览** 同步时，默认在 Antigravity 插件的 `skills/` 和 `agents/` 生成快捷入口。工作区安装可在 CLI 指定 `--plugin-dir .agents/plugins/agent-workshop`。MCP 的 `role-*` 和 `team-*` Prompt 动态读取定义。更新定义或插件规则后重新同步入口。
+在 **总览** 点「选择并预览快捷入口」。选择 Antigravity 后勾选目标，核对 `skills/` 和 `agents/` 两类文件，再确认。默认只新增。CLI 用 `agent-workshop role sync-preview --target antigravity --select role:user:reader --json`。见[选择性同步](../architecture.md#选择性同步)和单独清理的确认规则。工作区安装可在 CLI 指定 `--plugin-dir .agents/plugins/agent-workshop`。MCP 的 `role-*` 和 `team-*` Prompt 动态读取定义。更新定义或插件规则后重新同步入口。
 
-同时使用 Codex 时，运行 `agent-workshop role sync-shortcuts --target all --json`（CLI 默认双端），或由 Studio 应用调用 `studio_overview_action(operation="sync_shortcuts", target="all")`。Codex 入口写入 `~/.codex/skills`，保留手写技能和人工修改过的托管文件。检查 `clients` 中各端的 `status`，默认位置缺少一端时该端显示 `skipped`。参见 [Codex 首轮引导](codex.md#首轮路由与常驻协作)和[隔离构建说明](../../plugins/antigravity/README.md#隔离构建)。
+同时使用 Codex 时可以选择双端。原全量命令 `agent-workshop role sync-shortcuts --target all --json` 会直接同步及清理过期文件。旧版 Studio 应用调用 `studio_overview_action(operation="sync_shortcuts", target="all")`。Codex 入口写入 `~/.codex/skills`，保留手写技能和人工修改过的托管文件。检查 `clients` 中各端的 `status`，默认位置缺少一端时该端显示 `skipped`。参见 [Codex 首轮引导](codex.md#首轮路由与常驻协作)和[隔离构建说明](../../plugins/antigravity/README.md#隔离构建)。
 
 两类入口都校验归属和文件摘要。手改或没有可靠摘要的旧入口在更新和清理时都会保留。双端同步请查看 `clients.antigravity.skipped_modified` 和 `skipped_unmanaged`，单端同步沿用 `skipped_unmanaged`。只有两类文件都就绪才计入同步成功。若要重新生成，先核对差异并备份，确认后将原件移出入口目录，再同步。
 

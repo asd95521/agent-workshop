@@ -231,7 +231,17 @@ def register_role_subcommands(subparsers: argparse._SubParsersAction) -> None:
     commands.add_parser("list", help="List visible role metadata.")
     sync = commands.add_parser("sync-shortcuts", help="Sync managed role and team shortcuts.")
     health = commands.add_parser("health", help="Inspect definitions, references and client files without changes.")
-    for command in (sync, health):
+    preview = commands.add_parser("sync-preview", help="Plan selected shortcuts without writing.")
+    apply = commands.add_parser("sync-apply", help="Apply an explicitly reviewed shortcut plan.")
+    for command in (preview, apply):
+        command.add_argument("--select", action="append", default=[], dest="selection", metavar="KIND:SCOPE:NAME",
+                             help="Repeat for each selected definition. Omit only for full cleanup.")
+        command.add_argument("--mode", choices=("add", "update", "cleanup"), default="add",
+                             help="Add missing files, include managed updates, or only clean stale files.")
+    apply.add_argument("--expected-plan-hash", required=True, help="Exact plan_hash from sync-preview.")
+    apply.add_argument("--confirm", action="store_true", help="Confirm the reviewed file operations.")
+    apply.add_argument("--confirm-cleanup", action="store_true", help="Also authorize the separate cleanup plan.")
+    for command in (sync, health, preview, apply):
         command.add_argument("--target", choices=("antigravity", "codex", "all"), default="all")
         command.add_argument("--user-only", action="store_true")
         command.add_argument("--plugin-dir", type=Path)
@@ -372,6 +382,17 @@ def _run_role(args: argparse.Namespace) -> int:
             result = _preview(args, cfg, "role", **roots)
         elif args.role_command == "list":
             result = list_roles(**roots)
+        elif args.role_command in ("sync-preview", "sync-apply"):
+            from agent_workshop.mcp_server.shortcut_sync import shortcut_plan
+
+            result = shortcut_plan(
+                cfg, operation=args.role_command.replace("-", "_"), target=args.target,
+                mode=args.mode, selection=args.selection,
+                project_root=None if args.user_only else project, user_root=user_dir,
+                user_only=args.user_only, plugin_dir=args.plugin_dir, codex_skills_dir=args.codex_skills_dir,
+                expected_plan_hash=getattr(args, "expected_plan_hash", None),
+                confirm=getattr(args, "confirm", False), confirm_cleanup=getattr(args, "confirm_cleanup", False),
+            )
         elif args.role_command in ("sync-shortcuts", "health"):
             from agent_workshop.mcp_server.health import check_role_health
             from agent_workshop.mcp_server.studio import sync_client_shortcuts
@@ -478,6 +499,14 @@ def _run_role(args: argparse.Namespace) -> int:
             print(f"{role['name']} [{role['scope']}] {role['description']}")
     elif args.role_command == "route-regression":
         _print_regression(result)
+    elif args.role_command in ("sync-preview", "sync-apply"):
+        print(f"{result['status']} ({result['mode']}) plan_hash={result['plan_hash']}")
+        for client, info in result["clients"].items():
+            print(client, info["status"], info.get("reason", ""))
+        for row in result["files"]:
+            delta = row["diff"]
+            counts = f" +{delta['added_lines']}/-{delta['removed_lines']}" if delta else ""
+            print(f"{row['client']} {row['path']} [{row['status']}] {row['action']} ({row['reason']}){counts}")
     elif args.role_command == "health":
         for client, state in result["clients"].items():
             print(f"{client} [{state['status']}] host recognition: {state['recognition']}")
@@ -495,6 +524,8 @@ def _run_role(args: argparse.Namespace) -> int:
     else:
         for key, value in result.items():
             print(f"{key}: {value}")
+    if args.role_command in ("sync-preview", "sync-apply") and result["status"] not in ("preview", "applied", "no_changes"):
+        return 1
     return 0
 
 

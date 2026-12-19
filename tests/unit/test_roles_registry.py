@@ -1099,6 +1099,38 @@ class RolesRegistryTests(unittest.TestCase):
         (self.root / "user.toml").write_text("[modules]\nroles = false\n", encoding="utf-8")
         self.assertIn("disabled", self._cli(*args, error=True)["error"])
 
+    def test_selective_sync_cli_binds_preview_and_requires_both_cleanup_confirmations(self) -> None:
+        plugin, skills = self.root / "plugin", self.root / "skills"
+        plugin.mkdir()
+        (plugin / "plugin.json").write_bytes(b"{}")
+        create_role("one", scope="user", **self.roots)
+        create_role("other", **self.roots)
+        roots = ("--plugin-dir", str(plugin), "--codex-skills-dir", str(skills))
+        opts = (*roots, "--select", "role:user:one")
+        plan = self._cli("role", "sync-preview", *opts)
+        self.assertEqual(plan["target"], "all")
+        self.assertEqual(plan["planned"], 3)
+        self.assertFalse(skills.exists())
+        self.assertFalse((plugin / "skills").exists())
+        self.assertIn(plan["plan_hash"], self._cli("role", "sync-preview", *opts, plain=True))
+        apply = ("role", "sync-apply", *opts, "--expected-plan-hash", plan["plan_hash"])
+        self.assertIn("confirm", self._cli(*apply, error=True)["error"])
+        result = self._cli(*apply, "--confirm")
+        self.assertEqual(len(result["written_files"]), 3)
+        self.assertTrue((skills / "one/SKILL.md").is_file())
+        self.assertFalse(list(skills.glob("proj-*/SKILL.md")))
+        self.assertEqual(self._cli(*apply, "--confirm", error=True)["status"], "stale")
+        delete_role("one", scope="user", **self.roots)
+        cleanup = (*roots, "--mode", "cleanup")
+        report = self._cli("role", "sync-preview", *cleanup)
+        prune = ("role", "sync-apply", *cleanup, "--expected-plan-hash", report["plan_hash"], "--confirm")
+        self.assertIn("confirmation", self._cli(*prune, error=True)["error"])
+        self.assertTrue((skills / "one/SKILL.md").is_file())
+        self.assertEqual(len(self._cli(*prune, "--confirm-cleanup")["removed_files"]), 3)
+        self.assertFalse((skills / "one/SKILL.md").exists())
+        (self.root / "user.toml").write_text("[modules]\nroles=false\n", encoding="utf-8")
+        self.assertIn("disabled", self._cli("role", "sync-preview", *opts, error=True)["error"])
+
     def test_cli_sync_shortcuts_defaults_to_all_and_obeys_roles_gate(self) -> None:
         plugin = self.root / "plugin"
         plugin.mkdir()

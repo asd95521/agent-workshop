@@ -647,7 +647,7 @@ def _shortcut_entries(
                 yield slug, _Shortcut(owner, kind, definition)
 
 
-def _discover_shortcuts(project: Path | None, user: Path) -> tuple[dict[str, _Shortcut], set[str]]:
+def _shortcut_catalog(project: Path | None, user: Path) -> tuple[list[tuple[str, _Shortcut]], set[str]]:
     errors: list[dict[str, Any]] = []
     roots = {"project_root": project, "user_root": user, "include_shadowed": True}
     roles = list_roles(**roots, errors=errors)
@@ -655,12 +655,17 @@ def _discover_shortcuts(project: Path | None, user: Path) -> tuple[dict[str, _Sh
     if errors:
         raise RolesError("Invalid role or team definitions. Refusing to infer stale shortcuts.")
     scopes = _shortcut_scopes(project)
+    return list(_shortcut_entries(scopes, roles, teams)), {owner for _, owner, _ in scopes}
+
+
+def _discover_shortcuts(project: Path | None, user: Path) -> tuple[dict[str, _Shortcut], set[str]]:
+    entries, owners = _shortcut_catalog(project, user)
     shortcuts: dict[str, _Shortcut] = {}
-    for slug, shortcut in _shortcut_entries(scopes, roles, teams):
+    for slug, shortcut in entries:
         if slug in shortcuts:
             raise RolesError(f"shortcut slug collision: {slug!r}")
         shortcuts[slug] = shortcut
-    return shortcuts, {owner for _, owner, _ in scopes}
+    return shortcuts, owners
 
 
 def _unlinked_stat(path: Path) -> os.stat_result | None:
@@ -756,6 +761,13 @@ class _SyncPlan:
     report: dict[str, Any]
 
 
+def _shortcut_files(client: str, root: Path, slug: str, shortcut: _Shortcut) -> Iterator[tuple[Path, str]]:
+    skills = root if client == "codex" else root / "skills"
+    yield skills / slug / "SKILL.md", shortcut.render(slug)
+    if client == "antigravity":
+        yield root / "agents" / f"{slug}.md", shortcut.render(slug, agent=True)
+
+
 def _prepare_sync(
     cfg: AppConfig, client: str, root: Path, shortcuts: dict[str, _Shortcut],
 ) -> _SyncPlan:
@@ -764,9 +776,8 @@ def _prepare_sync(
     agents = root / "agents"
     desired = {}
     for slug, shortcut in shortcuts.items():
-        desired[skills / slug / "SKILL.md"] = (shortcut, shortcut.render(slug))
-        if not codex:
-            desired[agents / f"{slug}.md"] = (shortcut, shortcut.render(slug, agent=True))
+        for path, content in _shortcut_files(client, root, slug, shortcut):
+            desired[path] = (shortcut, content)
     for path, (_, content) in desired.items():
         require_clean_text(content, path.name, cfg.secret_guard.extra_patterns)
         _check_real_file(path)
@@ -850,6 +861,12 @@ def _apply_sync(plan: _SyncPlan, active_owners: set[str]) -> None:
                 report[f"synced_{shortcut.kind}s"].append(name)
 
 
+def _shortcut_lock(cfg: AppConfig) -> FileLock:
+    lock = cfg.state_dir / "locks" / "sync-shortcuts.lock"
+    _check_real_file(lock)
+    return FileLock(lock)
+
+
 def _sync_shortcuts(
     cfg: AppConfig, targets: dict[str, Path | None], *,
     project_root: Path | None, user_root: Path | None, user_only: bool,
@@ -858,9 +875,7 @@ def _sync_shortcuts(
         raise RolesError("Module 'roles' is disabled in configuration.")
     both = len(targets) == 2
     clients: dict[str, dict[str, Any]] = {}
-    lock = cfg.state_dir / "locks" / "sync-shortcuts.lock"
-    _check_real_file(lock)
-    with FileLock(lock):
+    with _shortcut_lock(cfg):
         roots = {}
         for client, override in targets.items():
             try:

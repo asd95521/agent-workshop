@@ -248,6 +248,21 @@ class MCPStdioE2ETests(unittest.TestCase):
                     self.assertTrue(all(m["prompt_chars"] == 0 for m in evidence["members"]))
                     self.assertEqual(evidence["transport"]["status"], "unverified")
                 self.assertEqual(snapshot(), before)
+                tool("studio_role_manage", {**create, "name": "selected"})
+                request_plan = {**roots, "operation": "sync_preview", "target": "all",
+                                "selection": ["role:user:selected"]}
+                frozen = snapshot()
+                plan = tool("studio_overview_action", request_plan)
+                self.assertEqual(snapshot(), frozen)
+                self.assertEqual(plan["planned"], 3)
+                selected = tool("studio_overview_action", {
+                    **request_plan, "operation": "sync_apply", "confirm": True,
+                    "expected_plan_hash": plan["plan_hash"],
+                })
+                self.assertEqual(selected["status"], "applied")
+                self.assertEqual(len(selected["written_files"]), 3)
+                self.assertEqual(tool("studio_overview_action", request_plan)["planned"], 0)
+                self.assertEqual({file: file.read_bytes() for file in manual}, manual)
                 for directory in (plugin / "skills", skills):
                     text = (directory / "reader" / "SKILL.md").read_text(encoding="utf-8")
                     for marker in ('role_session(action="route", auto_activate=false,',
