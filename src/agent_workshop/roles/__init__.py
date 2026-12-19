@@ -59,6 +59,7 @@ from .evolution import (  # noqa: E402
     propose_candidate,
     require_clean_text,
 )
+from .health import inspect_definitions  # noqa: E402
 from .team_runner import (  # noqa: E402
     inspect_team_state,
     run_panel,
@@ -127,6 +128,7 @@ __all__ = [
     "promote_candidate",
     "propose_candidate",
     "require_clean_text",
+    "inspect_definitions",
     "inspect_team_state",
     "run_panel",
     "run_race",

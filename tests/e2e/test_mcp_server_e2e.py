@@ -219,6 +219,12 @@ class MCPStdioE2ETests(unittest.TestCase):
                 self.assertEqual(repeat["clients"]["antigravity"]["synced_roles"], ["reader"])
                 self.assertEqual(repeat["clients"]["codex"]["synced_roles"], ["writer"])
                 self.assertEqual({file: file.read_bytes() for file in manual}, manual)
+                health = tool("studio_overview_action", {**roots, "operation": "role_health", "target": "all"})
+                self.assertEqual(health["attention"], 2)
+                self.assertCountEqual([(i["name"], c["client"]) for i in health["items"]
+                                       for c in i["checks"] if c["status"] == "modified"],
+                                      [("reader", "codex"), ("writer", "antigravity")])
+                self.assertEqual({file: file.read_bytes() for file in manual}, manual)
                 for directory in (plugin / "skills", skills):
                     text = (directory / "reader" / "SKILL.md").read_text(encoding="utf-8")
                     for marker in ('role_session(action="route", auto_activate=false,',

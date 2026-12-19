@@ -57,6 +57,10 @@
 
 在工作区切换面板输入项目路径并应用。清空项目路径后，Studio 使用 `user_only=true` 和 `project_root=null`，只编辑用户级定义。直接调用时可传 `studio_open(user_only=true)`。单独传 `project_root=null` 仍允许服务探测项目。
 
+### 专员健康检查
+
+在 Studio **总览** 点「检查专员健康」，展开查看编队成员、资料和两类入口。也可用 `agent-workshop role health --target antigravity --json`。工作区安装可加 `--plugin-dir .agents/plugins/agent-workshop`。检查结果和范围见[按需检查专员与编队](../architecture.md#按需检查专员与编队)。
+
 ### 同步专员与编队快捷入口
 
 在 **总览** 同步时，默认在 Antigravity 插件的 `skills/` 和 `agents/` 生成快捷入口。工作区安装可在 CLI 指定 `--plugin-dir .agents/plugins/agent-workshop`。MCP 的 `role-*` 和 `team-*` Prompt 动态读取定义。更新定义或插件规则后重新同步入口。
@@ -141,7 +145,7 @@ jobs = true
 | `studio_team_manage` | 编辑编队并检查共享状态。 |
 | `studio_job_manage` | 在应用内管理定时任务、立即巡检、同步计划和处理合并确认。 |
 | `studio_inbox_manage` | 在应用内分页查看收件箱、按需加载报告、标记状态和追加评审。 |
-| `studio_overview_action` | 检查任务、扫描文件、检查记忆或同步快捷入口。 |
+| `studio_overview_action` | 检查任务、专员健康与记忆，扫描文件或同步快捷入口。 |
 
 定时 Sidecar 仅预授权 `job_run`、`inbox_manage` 和 `role_session`。禁止借 `role_session` 自动切换常驻角色、运行 `team_run` 或写经验。合并前核对巡检返回的基线和分支版本。预演和执行都要传入 `expected_base_oid` 及 `branch_oids`。获得用户明确确认后，执行时再传入 `confirm_merge=true`。
 

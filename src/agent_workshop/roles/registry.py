@@ -288,19 +288,29 @@ def _managed_path(root: Path, target: Path) -> Path:
     return target
 
 
+class _KnowledgePathError(RolesError):
+    """A stable reason for path diagnostics, independent of local error messages."""
+
+    def __init__(self, status: str, message: str):
+        super().__init__(message)
+        self.status = status
+
+
 def _knowledge_path(value: str, *, allow_absolute: bool = False) -> str:
     """Reject network and drive-relative forms before doing any filesystem lookup."""
     path = Path(value)
-    if value.replace("\\", "/").startswith("//") or ":" in value[len(path.drive):]:
-        raise RolesError("Knowledge paths must be local filesystem paths.")
+    if value.replace("\\", "/").startswith("//"):
+        raise _KnowledgePathError("network", "Knowledge paths must be local filesystem paths.")
+    if ":" in value[len(path.drive):]:
+        raise _KnowledgePathError("outside", "Knowledge paths must be local filesystem paths.")
     if allow_absolute and path.is_absolute():
         if ".." in path.parts or "\x00" in value:
-            raise RolesError("Invalid absolute knowledge path.")
+            raise _KnowledgePathError("outside", "Invalid absolute knowledge path.")
         return str(path)
     try:
         return normalize_rel_path(value)
     except PathSecurityError as exc:
-        raise RolesError(f"Invalid relative knowledge path: {exc}") from exc
+        raise _KnowledgePathError("outside", f"Invalid relative knowledge path: {exc}") from exc
 
 
 def _knowledge_entries(value: Any, scope: str) -> Iterator[KnowledgeSourceSpec]:
@@ -323,7 +333,7 @@ def _check_knowledge_path(root: Path, target: Path, *, index: bool = False) -> N
     try:
         # A local-looking drive letter can resolve to a UNC share.
         if root.as_posix().startswith("//") or root.resolve().as_posix().startswith("//"):
-            raise RolesError("Network knowledge paths are not allowed.")
+            raise _KnowledgePathError("network", "Network knowledge paths are not allowed.")
         # Inspect existing components before resolve() can follow a link or junction.
         for part in target.relative_to(root).parts:
             current /= part
@@ -334,12 +344,12 @@ def _check_knowledge_path(root: Path, target: Path, *, index: bool = False) -> N
             if stat.S_ISLNK(info.st_mode) or (
                 getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
             ):
-                raise RolesError("Linked knowledge paths are not allowed.")
+                raise _KnowledgePathError("linked", "Linked knowledge paths are not allowed.")
             if index and current == target:
                 if not stat.S_ISREG(info.st_mode):
-                    raise RolesError("knowledge.index_file must be a regular file.")
+                    raise _KnowledgePathError("wrong_type", "knowledge.index_file must be a regular file.")
             elif not stat.S_ISDIR(info.st_mode):
-                raise RolesError("knowledge.path must be a directory.")
+                raise _KnowledgePathError("wrong_type", "knowledge.path must be a directory.")
             if os.name == "nt" and "~" in part:
                 # resolve() expands 8.3 names. Expand only the checked component
                 # under the same parent, without following a link in the suffix.
@@ -416,6 +426,7 @@ def _definitions(
     kind: str, project_root: Path | None, user_root: Path | None, *,
     read: Callable[[str, Path, Path], _Definition], name: str | None = None,
     scope: str | None = None, include_shadowed: bool = False,
+    inspect_incomplete: bool = False,
     errors: list[dict[str, Any]] | None = None,
 ) -> Iterator[tuple[_Definition, bool]]:
     scopes = (scope,) if scope is not None else (
@@ -423,7 +434,13 @@ def _definitions(
     )
     seen: set[str] = set()
     for scope in scopes:
-        root = _scope_root(scope, project_root, user_root)
+        try:
+            root = _scope_root(scope, project_root, user_root)
+        except (RolesError, OSError) as exc:
+            if not inspect_incomplete or errors is None:
+                raise
+            errors.append({"kind": kind, "name": "", "scope": scope, "path": "", "error": str(exc)})
+            continue
         parent = root / f"{kind}s"
         try:
             _managed_path(root, parent)
@@ -443,11 +460,20 @@ def _definitions(
             if shadowed and not include_shadowed:
                 continue
             try:
-                if not manifest.is_file():
+                if inspect_incomplete:
+                    # Include partial definitions, but ignore locks and unpublished scaffolds.
+                    info = path.lstat()
+                    if path.name.startswith(".") or stat.S_ISREG(info.st_mode):
+                        continue
+                    if (not stat.S_ISDIR(info.st_mode)
+                            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                        raise RolesError("Expected a local definition directory.")
+                elif not manifest.is_file():
                     continue
                 _name(path.name, f"{kind} directory name")
                 _managed_path(parent, path)
-                _managed_path(path, manifest)
+                if not inspect_incomplete:
+                    _managed_path(path, manifest)
                 definition = read(scope, path, manifest)
             except (RolesError, OSError, UnicodeError) as exc:
                 if errors is None:

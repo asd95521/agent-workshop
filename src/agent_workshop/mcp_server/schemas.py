@@ -492,11 +492,11 @@ TOOL_DEFINITIONS = [
         ("operation",), meta=_APP_ONLY,
     ),
     _tool(
-        "studio_overview_action", "Inspect a task, run checks, scan a path, lint memory, or sync shortcuts.",
+        "studio_overview_action", "Inspect a task or role health, run checks, scan a path, lint memory, or sync shortcuts.",
         {
             "operation": {"type": "string", "enum": [
                 "task_detail", "task_check", "guard_scan", "memory_lint", "sync_shortcuts",
-                "route_preview", "route_history",
+                "route_preview", "route_history", "role_health",
             ]},
             "query": _STRING, "paths": _STRING_ARRAY,
             "task_id": _STRING, "target_path": _STRING, "memory_root": _NULLABLE_STRING,

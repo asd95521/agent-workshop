@@ -56,6 +56,10 @@ priority = 10
 trusted_auto_activation_projects = []
 ```
 
+### 专员健康检查
+
+在 Studio **总览** 点「检查专员健康」，或运行 `agent-workshop role health --target codex --json`。检查结果区分绑定技能、资料索引、快捷入口与宿主识别。找不到某个技能时，先核对[检查范围](../architecture.md#按需检查专员与编队)和实际安装位置。
+
 ### 同步快捷入口
 
 在项目根目录运行 `agent-workshop role sync-shortcuts --target codex --json`，将快捷技能写入 `~/.codex/skills`。需要双端同步时用 `agent-workshop role sync-shortcuts --target all`（CLI 默认值），同时生成 Antigravity 插件的 `skills/` 和 `agents/` 入口。Studio 应用内对应 `studio_overview_action(operation="sync_shortcuts", target="all")`，省略 `target` 时只同步 Antigravity。更新定义后重新同步，按 `clients` 核对双端结果。

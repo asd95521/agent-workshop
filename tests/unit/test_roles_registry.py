@@ -710,6 +710,9 @@ class RolesRegistryTests(unittest.TestCase):
         role = load_role("reader", user_root=self.user)
         self.assertEqual(roles.role_to_dict(role)["knowledge"], [source])
 
+        item, = roles.inspect_definitions(project_root=None, user_root=self.user)
+        self.assertIn({"check": "index", "status": "ok", "position": 1}, item.checks)
+
         outside = self.root / "outside"
         outside.mkdir()
         self._link_directory(manuals / "alias", outside)
@@ -1025,6 +1028,35 @@ class RolesRegistryTests(unittest.TestCase):
             return stderr.getvalue()
         self.assertEqual(stderr.getvalue(), "")
         return stdout.getvalue() if plain else json.loads(stdout.getvalue())
+
+    def test_role_health_cli_checks_scopes_and_does_not_follow_linked_references(self) -> None:
+        source = dict(name="manual", summary="local", path="docs", index_file="ref/index.md")
+        create_role("reader", skills=["lookup"], knowledge=[source], **self.roots)
+        create_role("account", scope="user", **self.roots)
+        docs = self.project / "docs"
+        docs.mkdir()
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "index.md").write_text("private", encoding="utf-8")
+        (outside / "SKILL.md").write_text("private", encoding="utf-8")
+        self._link_directory(docs / "ref", outside)
+        skills = self.root / "skills"
+        skills.mkdir()
+        self._link_directory(skills / "lookup", outside)
+        args = ("role", "health", "--plugin-dir", str(self.root / "missing"), "--codex-skills-dir", str(skills))
+        report = self._cli(*args)
+        self.assertEqual(set(report["clients"]), {"codex", "antigravity"})
+        row = next(i for i in report["items"] if i["name"] == "reader")
+        self.assertIn({"check": "index", "status": "linked", "position": 1}, row["checks"])
+        self.assertEqual([c["status"] for c in row["checks"] if c.get("client") == "codex"
+                          and c["check"] == "skill"], ["unsafe"])
+        selected = self._cli(*args, "--user-only", "--target", "codex")
+        self.assertEqual(set(selected["clients"]), {"codex"})
+        self.assertEqual([item["name"] for item in selected["items"]], ["account"])
+        self.assertIn("index 1: linked", self._cli(*args, plain=True))
+        self.assertFalse((self.root / "state/locks").exists())
+        (self.root / "user.toml").write_text("[modules]\nroles = false\n", encoding="utf-8")
+        self.assertIn("disabled", self._cli(*args, error=True)["error"])
 
     def test_cli_sync_shortcuts_defaults_to_all_and_obeys_roles_gate(self) -> None:
         plugin = self.root / "plugin"

@@ -124,6 +124,15 @@ CLI 与 MCP 共用 [`route_session`](../src/agent_workshop/roles/session.py)。�
 2. 用户显式退出时调用 `deactivate`，普通句子中的“停止”不触发退出。当前对话再次推荐同一类型、名称和作用域的目标时返回 `suppressed=true`，不自动拉起。用户再次点名后用 `activate` 恢复。
 3. `include_context` 只用于 `route` 和 `status`。手动激活使用 `activate`，传入 `target_type` 和 `name`，省略 `include_context` 与 `auto_activate`。1.0.2 在服务端暂停自动激活。`role_session` 的 `route` 操作返回 `activated=false` 和空 `notice_banner`。`activate` 仅用于点名、确认或主动切换。路由禁止自动执行 `team_run` 或 `collab_start`。
 
+### 按需检查专员与编队
+
+在 Studio **总览** 点「检查专员健康」，或运行 `agent-workshop role health --json`。CLI 默认检查双端，支持 `--target codex|antigravity|all`、`--user-only`、`--plugin-dir` 和 `--codex-skills-dir`。Studio 使用 `studio_overview_action(operation="role_health", target="all")`，沿用服务端配置的目录，省略目标时只查 Antigravity。关闭 roles 模块时不可用。
+
+- 按作用域和名称检查清单、必要正文和经验格式。项目和用户同名时分别列出，标注覆盖关系。编队按项目优先解析成员，损坏的项目清单会阻止同名成员加载。可单独核对用户级定义。
+- 绑定技能只查已声明的合法名称及对应 `SKILL.md`。检查范围包括目标客户端技能目录、用户定义根下的 `skills/` 和当前项目的 `.agents/skills/`。未找到仅指已检查的目录。没有可核验的目录时标「未验证」。不跟随链接或扫描其他安装位置。
+- 资料按声明顺序编号。目录和索引分开检查。仅对已声明的普通索引文件尝试只读打开，不读正文。目录缺失时不探测其下的索引。按项报告越界、网络、链接、类型和权限问题。诊断不回显本机路径、异常原文或资料内容。
+- 双端入口复用同步器的命名、归属和摘要检查，分别报告缺失、手改、旧版无摘要和与当前定义不符。文件可用不能证明宿主已识别，宿主状态保持「未验证」。上下文另行预览，检查不会调用技能、启动会话、记录历史、写文件或触发同步。
+
 ### 双端快捷入口
 
 `agent-workshop role sync-shortcuts` 默认选择 `all`。Studio 应用内的 `studio_overview_action(operation="sync_shortcuts", target="all")` 显式选择双端，省略 `target` 时默认 `antigravity`。两者共用[同步器](../src/agent_workshop/mcp_server/studio.py)，在同一把锁内从可见定义生成入口，按用户或项目归属更新。双端结果按 `clients` 分列，默认位置缺少一端时可跳过该端（`skipped`），部分写入失败时检查 `partial_failure` 和各端错误。

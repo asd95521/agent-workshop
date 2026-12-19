@@ -767,6 +767,27 @@ textarea.code { font-size: 12.5px; line-height: 1.55; }
 }
 .file-pill button:hover { color: var(--bad-ink); }
 
+.evidence {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+.evidence summary { cursor: pointer; font-weight: 600; }
+.evidence summary .badge { margin: 2px; vertical-align: middle; }
+.evidence ul { display: grid; gap: 6px; padding: 0; margin: 10px 0 0; list-style: none; }
+.evidence li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 12.5px;
+}
+
 .summary-toggle {
   cursor: pointer;
   font-weight: 600;

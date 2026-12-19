@@ -138,10 +138,12 @@ def register_role_subcommands(subparsers: argparse._SubParsersAction) -> None:
 
     commands.add_parser("list", help="List visible role metadata.")
     sync = commands.add_parser("sync-shortcuts", help="Sync managed role and team shortcuts.")
-    sync.add_argument("--target", choices=("antigravity", "codex", "all"), default="all")
-    sync.add_argument("--user-only", action="store_true")
-    sync.add_argument("--plugin-dir", type=Path)
-    sync.add_argument("--codex-skills-dir", type=Path)
+    health = commands.add_parser("health", help="Inspect definitions, references and client files without changes.")
+    for command in (sync, health):
+        command.add_argument("--target", choices=("antigravity", "codex", "all"), default="all")
+        command.add_argument("--user-only", action="store_true")
+        command.add_argument("--plugin-dir", type=Path)
+        command.add_argument("--codex-skills-dir", type=Path)
     load = commands.add_parser("load", help="Read a role's contract.")
     load.add_argument("name")
 
@@ -273,10 +275,12 @@ def _run_role(args: argparse.Namespace) -> int:
             )
         elif args.role_command == "list":
             result = list_roles(**roots)
-        elif args.role_command == "sync-shortcuts":
+        elif args.role_command in ("sync-shortcuts", "health"):
+            from agent_workshop.mcp_server.health import check_role_health
             from agent_workshop.mcp_server.studio import sync_client_shortcuts
 
-            result = sync_client_shortcuts(
+            action = check_role_health if args.role_command == "health" else sync_client_shortcuts
+            result = action(
                 cfg, target=args.target, project_root=None if args.user_only else project,
                 user_root=user_dir, user_only=args.user_only, plugin_dir=args.plugin_dir,
                 codex_skills_dir=args.codex_skills_dir,
@@ -367,6 +371,17 @@ def _run_role(args: argparse.Namespace) -> int:
     elif args.role_command == "list":
         for role in result:
             print(f"{role['name']} [{role['scope']}] {role['description']}")
+    elif args.role_command == "health":
+        for client, state in result["clients"].items():
+            print(f"{client} [{state['status']}] host recognition: {state['recognition']}")
+        for row in result["items"]:
+            print(f"{row['scope']} {row['kind']} {row['name'] or '-'} [{row['status']}]"
+                  + (" (shadowed)" if row["shadowed"] else ""))
+            for check in row["checks"]:
+                detail = " ".join(str(check[k]) for k in ("client", "check", "position", "name", "scope")
+                                  if check.get(k))
+                print(f"  {detail}: {check['status']}")
+        print("Context not checked. No skill was run and no reference content was read.")
     elif args.role_command == "candidates":
         for candidate in result:
             print(f"{candidate['candidate_id']}\n{candidate['content']}")

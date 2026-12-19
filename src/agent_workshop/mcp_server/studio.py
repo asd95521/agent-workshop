@@ -624,19 +624,17 @@ class _Shortcut:
         return content.replace(metadata, stamped, 1)
 
 
-def _discover_shortcuts(project: Path | None, user: Path) -> tuple[dict[str, _Shortcut], set[str]]:
-    errors: list[dict[str, Any]] = []
-    roots = {"project_root": project, "user_root": user, "include_shadowed": True}
-    roles = list_roles(**roots, errors=errors)
-    teams = list_teams(**roots, errors=errors)
-    if errors:
-        raise RolesError("Invalid role or team definitions. Refusing to infer stale shortcuts.")
+def _shortcut_scopes(project: Path | None) -> list[tuple[str, str, str]]:
     scopes = [("user", "user", "")]
     if project is not None:
         key = hashlib.sha256(project.as_posix().encode("utf-8")).hexdigest()[:12]
         scopes.append(("project", f"project:{key}", f"proj-{key[:8]}-"))
+    return scopes
 
-    shortcuts: dict[str, _Shortcut] = {}
+
+def _shortcut_entries(
+    scopes: list[tuple[str, str, str]], roles: list[dict[str, Any]], teams: list[dict[str, Any]],
+) -> Iterator[tuple[str, _Shortcut]]:
     for scope, owner, prefix in scopes:
         role_names = {role["name"] for role in roles if role["scope"] == scope}
         for kind, definitions in (("role", roles), ("team", teams)):
@@ -646,9 +644,22 @@ def _discover_shortcuts(project: Path | None, user: Path) -> tuple[dict[str, _Sh
                 name = definition["name"]
                 qualifier = "team-" if kind == "team" and name in role_names else ""
                 slug = _shortcut_slug(f"{prefix}{qualifier}{name}")
-                if slug in shortcuts:
-                    raise RolesError(f"shortcut slug collision: {slug!r}")
-                shortcuts[slug] = _Shortcut(owner, kind, definition)
+                yield slug, _Shortcut(owner, kind, definition)
+
+
+def _discover_shortcuts(project: Path | None, user: Path) -> tuple[dict[str, _Shortcut], set[str]]:
+    errors: list[dict[str, Any]] = []
+    roots = {"project_root": project, "user_root": user, "include_shadowed": True}
+    roles = list_roles(**roots, errors=errors)
+    teams = list_teams(**roots, errors=errors)
+    if errors:
+        raise RolesError("Invalid role or team definitions. Refusing to infer stale shortcuts.")
+    scopes = _shortcut_scopes(project)
+    shortcuts: dict[str, _Shortcut] = {}
+    for slug, shortcut in _shortcut_entries(scopes, roles, teams):
+        if slug in shortcuts:
+            raise RolesError(f"shortcut slug collision: {slug!r}")
+        shortcuts[slug] = shortcut
     return shortcuts, {owner for _, owner, _ in scopes}
 
 

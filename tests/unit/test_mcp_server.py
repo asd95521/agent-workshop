@@ -1167,7 +1167,7 @@ class MCPToolTests(unittest.TestCase):
         )
         for action, module in (
             ("task_check", "collab"), ("task_detail", "collab"), ("memory_lint", "memory"),
-            ("sync_shortcuts", "roles"),
+            ("sync_shortcuts", "roles"), ("role_health", "roles"),
         ):
             result = overview(action, error=True)
             self.assertIn(f"Module {module!r} is disabled", result["error"])
@@ -1307,6 +1307,24 @@ class MCPToolTests(unittest.TestCase):
             self.assertIn("agents/review-crew.md", prune_report["removed_files"])
             self.assertFalse((plugin_dir / "skills" / "review-crew").exists())
             self.assertTrue(unmanaged.is_file())
+
+    def test_studio_health_only_accepts_client_selection_and_roots(self) -> None:
+        user, project = self.root / "user", self.root / "project"
+        create_role("reader", scope="user", user_root=user)
+        create_role("writer", project_root=project, user_root=user)
+        args = {"operation": "role_health", "target": "all", "user_only": True, "user_root": str(user)}
+        tool = "studio_overview_action"
+        with patch.dict(os.environ, {studio.CODEX_SKILLS_DIR_ENV: str(self.root / "no-codex/skills"),
+                                     studio.PLUGIN_DIR_ENV: str(self.root / "no-plugin")}):
+            result = self.call_tool(tool, args)["structuredContent"]
+            self.assertEqual([item["name"] for item in result["items"]], ["reader"])
+            self.assertEqual(result["clients"]["antigravity"]["status"], "missing")
+            self.assertNotIn(self.root.name, json.dumps(result))
+            self.assertFalse((self.root / "no-codex").exists())
+        for extra in ({"query": ""}, {"paths": []}, {"plugin_dir": str(project)}, {"strict": False},
+                      {"target_path": str(project)}, {"codex_skills_dir": str(project)}, {"target": "bad"}):
+            response = self.request("tools/call", params={"name": tool, "arguments": {**args, **extra}})
+            self.assertEqual(response["error"]["code"], -32602)
 
     def test_shortcut_targets_use_server_controlled_codex_directory(self) -> None:
         tools = self.request("tools/list")["result"]["tools"]

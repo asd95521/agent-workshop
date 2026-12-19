@@ -2264,6 +2264,47 @@ function showRouteHistory(container, { entries, limit }) {
   renderPage(0);
 }
 
+const healthLabels = {
+  ok: "正常", missing: "未找到", wrong_type: "文件类型不符", invalid: "格式或引用无效",
+  denied: "拒绝访问", linked: "链接路径", unsafe: "路径不安全", network: "网络路径",
+  outside: "路径越界", blocked: "敏感内容已拦截", unreadable: "读取失败", unmanaged: "未托管",
+  unsigned: "缺少摘要", modified: "文件有修改", outdated: "与当前定义不符", other_owner: "归属不符",
+  client_missing: "未找到客户端目录", collision: "入口同名冲突", unverified: "未验证", not_checked: "未检查",
+};
+const healthChecks = {
+  manifest: "定义清单", member: "成员", skill: "绑定技能", knowledge: "资料目录",
+  index: "资料索引", shortcut_skill: "技能入口", shortcut_agent: "Agent 入口",
+};
+const clientLabel = (key) => ({ codex: "Codex", antigravity: "Antigravity" }[key] || key);
+const healthBadge = (status) => badge(healthLabels[status] || status, status === "ok" ? "ok" : "warn");
+
+function healthResult(report) {
+  const checkRow = (item) => {
+    const label = [item.client && clientLabel(item.client), healthChecks[item.check] || item.check,
+      item.position && `#${item.position}`, item.name, item.scope && scopeText(item.scope),
+      { client: "客户端目录", project: "项目技能目录", user: "用户技能目录" }[item.source]]
+      .filter(Boolean).join(" · ");
+    return `<li><span>${escapeHtml(label)}</span>${healthBadge(item.status)}</li>`;
+  };
+  const rows = [...report.items].sort((a, b) => Number(a.status === "ok") - Number(b.status === "ok"));
+  return `<div class="row-wrap"><strong>共 ${rows.length} 项</strong>
+    ${badge(`${report.attention} 项需关注`, report.attention ? "warn" : "ok")}
+    ${badge(`上下文 · ${healthLabels[report.context] || "未检查"}`)}</div>
+    ${Object.entries(report.clients).map(([key, client]) => `<div class="row-wrap">
+      <strong>${escapeHtml(clientLabel(key))}</strong> 入口目录 ${healthBadge(client.status)}
+      宿主识别 ${badge(healthLabels[client.recognition] || "未验证")}</div>`).join("")}
+    <p class="hint">只核对客户端、用户和当前项目的已知技能目录。未找到时请核对安装位置。检查不会执行技能、读取资料正文或启动会话。</p>
+    ${rows.map((row) => {
+      const issues = row.checks.filter((check) => check.status !== "ok");
+      return `<details class="evidence">
+        <summary>${escapeHtml(row.name || "名称已隐藏")} · ${scopeText(row.scope)}${row.kind === "role" ? "专员" : "编队"}
+          ${row.shadowed ? badge("被项目同名定义覆盖") : ""}
+          ${issues.length ? badge(`${issues.length} 处需关注`, "warn") : badge("文件检查通过", "ok")}</summary>
+        <ul>${[...issues, ...row.checks.filter((check) => check.status === "ok")].map(checkRow).join("")}</ul>
+      </details>`;
+    }).join("")}`;
+}
+
 function renderOverview() {
   const tasks = snapshot.tasks;
   byId("view").innerHTML = `<div class="overview-page">
@@ -2283,6 +2324,13 @@ function renderOverview() {
     </div>
 
     ${snapshot.modules.roles ? `<div class="card">
+      <div class="card-head"><h3>专员与编队健康检查</h3>${badge("只读")}</div>
+      <div class="card-body stack-sm">
+        <p class="hint">检查定义、成员、绑定技能、知识资料和双端入口。展开结果可查看各项状态。</p>
+        <div>${btn("检查专员健康", 'id="role-health" class="btn-secondary"')}</div>
+        <div id="health-result" class="stack-sm" aria-live="polite"></div>
+      </div></div>
+    <div class="card">
       <div class="card-head"><div class="row-wrap"><h3>路由历史</h3>${badge("自动激活已暂停", "accent")}</div>
         ${snapshot.project_root ? btn("查看记录", 'id="route-refresh" class="btn-secondary btn-sm"') : ""}</div>
       <div class="card-body stack-sm">
@@ -2353,6 +2401,15 @@ function renderOverview() {
   </div>`;
 
   const overview = (operation, fields) => call("studio_overview_action", { operation, ...fields });
+  if (snapshot.modules.roles) {
+    const health = byId("role-health");
+    health.onclick = () => perform(async () => {
+      const result = byId("health-result");
+      result.textContent = "";
+      result.innerHTML = healthResult(await overview("role_health", { target: "all" }));
+      health.textContent = "重新检查";
+    }, "正在核对专员、编队和双端入口…");
+  }
   if (snapshot.modules.roles && snapshot.project_root) {
     const refresh = byId("route-refresh");
     const container = byId("route-history");

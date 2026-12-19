@@ -56,6 +56,7 @@ from agent_workshop.mcp_server.schemas import (
     get_enabled_tool_definitions,
     validate_arguments,
 )
+from agent_workshop.mcp_server.health import check_role_health
 from agent_workshop.mcp_server.studio import (
     MCP_APP_MIME_TYPE,
     STUDIO_APP_URI,
@@ -252,6 +253,10 @@ def _check_operation_fields(
 
 def _validate_operation(tool: str, arguments: dict[str, Any]) -> set[str] | None:
     """Check caller-supplied fields before defaults and select the applicable schema fields."""
+    if tool == "studio_overview_action" and arguments.get("operation") == "role_health":
+        allowed = {"operation", "target", "project_root", "user_root", "user_only"}
+        _check_operation_fields("role_health", arguments, allowed, set())
+        return allowed
     if tool in _JOBS_OPERATIONS:
         return _validate_job_operation(tool, arguments)
     if tool == "role_session":
@@ -1013,6 +1018,10 @@ class AgentWorkshopMCPServer:
     ) -> _ToolResult:
         if operation != "route_preview" and (query or paths):
             raise InvalidParamsError("query and paths apply only to route_preview.")
+        if operation == "role_health":
+            return check_role_health(
+                cfg, target=target, project_root=project_root, user_root=user_root, user_only=user_only,
+            ), False
         if operation == "sync_shortcuts":
             plugin = Path(plugin_dir).expanduser() if plugin_dir else None
             return sync_client_shortcuts(
@@ -1020,7 +1029,7 @@ class AgentWorkshopMCPServer:
                 plugin_dir=plugin, user_only=user_only,
             ), False
         if target != "antigravity":
-            raise InvalidParamsError("target applies only to sync_shortcuts.")
+            raise InvalidParamsError("target applies only to sync_shortcuts and role_health.")
         if operation in ("route_preview", "route_history"):
             if not cfg.modules.roles:
                 raise RolesError("Module 'roles' is disabled in configuration.")
