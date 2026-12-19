@@ -63,6 +63,8 @@
 
 同时使用 Codex 时，运行 `agent-workshop role sync-shortcuts --target all --json`（CLI 默认双端），或由 Studio 应用调用 `studio_overview_action(operation="sync_shortcuts", target="all")`。Codex 入口写入 `~/.codex/skills`，保留手写技能和人工修改过的托管文件。检查 `clients` 中各端的 `status`，默认位置缺少一端时该端显示 `skipped`。参见 [Codex 首轮引导](codex.md#首轮路由与常驻协作)和[隔离构建说明](../../plugins/antigravity/README.md#隔离构建)。
 
+两类入口都校验归属和文件摘要。手改或没有可靠摘要的旧入口在更新和清理时都会保留。双端同步请查看 `clients.antigravity.skipped_modified` 和 `skipped_unmanaged`，单端同步沿用 `skipped_unmanaged`。只有两类文件都就绪才计入同步成功。若要重新生成，先核对差异并备份，确认后将原件移出入口目录，再同步。
+
 ### 定时值守与收件箱
 
 1. 打开 `studio_open(tab="jobs")`。在 **定时任务** 选择用户级或项目级，填写任务标识、cron、时区、仓库、目标分支、关注分支和负责人。用户级定义位于 `~/.agents/jobs/`，项目级位于 `<repo>/.agent-workshop/jobs/`。同名时项目优先。仅用户模式只展示用户级任务与报告。

@@ -27,7 +27,7 @@ from agent_workshop.mcp_server.studio import (
     build_studio_snapshot,
     load_studio_html, serialize_team,
 )
-from agent_workshop.roles import RolesError, create_role, create_team, delete_role, load_role, load_team
+from agent_workshop.roles import RolesError, create_role, create_team, delete_role, load_role, load_team, update_role
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -221,6 +221,132 @@ class ShortcutSyncTests(unittest.TestCase):
         self.assertEqual(report["removed_files"], [project_file.relative_to(self.skills).as_posix()])
         self.assertEqual(user_file.read_bytes(), damaged)
 
+    def test_unchanged_shortcuts_are_never_rewritten_and_each_client_reports_complete_entries(self) -> None:
+        self._install()
+        create_role("reader", **self.user_scope)
+        create_team("board", members=["reader"], **self.user_scope)
+
+        def sync():
+            return studio.sync_client_shortcuts(self.cfg, target="all", **self.roots)
+
+        def files():
+            return {path: (path.read_bytes(), path.stat().st_mtime_ns)
+                    for root in (self.plugin, self.skills) for path in root.rglob("*.md")}
+
+        self.assertEqual(len(sync()["written_files"]), 6)
+        first = files()
+        for path, (raw, _) in first.items():
+            with self.subTest(path=path):
+                line, = (line for line in raw.splitlines(keepends=True) if b"sync-sha256:" in line)
+                self.assertIn(hashlib.sha256(raw.replace(line, b"")).hexdigest().encode(), line)
+        with patch.object(studio, "atomic_write_text", side_effect=AssertionError("no-op write")):
+            repeated = sync()
+        self.assertEqual(files(), first)
+        self.assertEqual(repeated["written_files"], [])
+        self.assertEqual(repeated["removed_files"], [])
+        agent = self.plugin / "agents/reader.md"
+        agent.write_bytes(first[agent][0] + b"manual\n")
+        manual = agent.read_bytes()
+        update_role("reader", description="New description", **self.user_scope)
+        changed = sync()
+        self.assertCountEqual(changed["written_files"], ["reader/SKILL.md", "skills/reader/SKILL.md"])
+        self.assertEqual(changed["clients"]["codex"]["synced_roles"], ["reader"])
+        self.assertEqual(changed["clients"]["antigravity"]["synced_roles"], [])
+        self.assertEqual(changed["clients"]["antigravity"]["synced_teams"], ["board"])
+        self.assertEqual(changed["skipped_modified"], ["agents/reader.md"])
+        self.assertEqual(agent.read_bytes(), manual)
+        before = files()
+        self.assertEqual(sync()["written_files"], [])
+        self.assertEqual(files(), before)
+
+    def test_antigravity_legacy_modified_and_ambiguous_shortcuts_survive_update_and_prune(self) -> None:
+        self._install()
+        cases = ("manual", "unsigned", "bad", "owners", "duplicate", "crlf", "marker", "moved")
+        for name in (*cases, "intact"):
+            create_role(name, **self.user_scope)
+
+        def sync():
+            return studio.sync_antigravity_shortcuts(self.cfg, **self.roots)
+
+        def paths(name):
+            return self.plugin / "skills" / name / "SKILL.md", self.plugin / "agents" / f"{name}.md"
+
+        sync()
+        before = {}
+        for name in cases:
+            for i, path in enumerate(paths(name)):
+                raw = path.read_bytes()
+                stamp, = (line for line in raw.splitlines(keepends=True) if b"sync-sha256:" in line)
+                altered = {
+                    "manual": raw + b"custom\n",
+                    "unsigned": raw.replace(stamp, b""),
+                    "bad": raw + b"\xff",
+                    "owners": raw + b"<!-- agent-workshop-sync-owner: user -->\n",
+                    "duplicate": raw + stamp,
+                    "crlf": raw.replace(b"\n", b"\r\n"),
+                    "marker": studio.SHORTCUT_MARKER.encode() + b"\n",
+                    "moved": paths("intact")[i].read_bytes(),
+                }[name]
+                path.write_bytes(altered)
+                before[path] = (altered, path.stat().st_mtime_ns)
+        for prune in (False, True):
+            if prune:
+                for name in (*cases, "intact"):
+                    delete_role(name, **self.user_scope)
+            report = sync()
+            self.assertNotIn("skipped_modified", report)  # Preserve the single-client contract.
+            self.assertCountEqual(report["skipped_unmanaged"],
+                                  [p.relative_to(self.plugin).as_posix() for p in before])
+            self.assertEqual(report["written_files"], [])
+            self.assertEqual(report["synced_roles"], [] if prune else ["intact"])
+            self.assertCountEqual(report["removed_files"],
+                                  ["agents/intact.md", "skills/intact/SKILL.md"] if prune else [])
+            self.assertEqual({p: (p.read_bytes(), p.stat().st_mtime_ns) for p in before}, before)
+
+    def test_unreadable_entry_is_preserved_without_blocking_sibling_files(self) -> None:
+        self._install()
+        create_role("reader", **self.user_scope)
+        studio.sync_client_shortcuts(self.cfg, target="all", **self.roots)
+        entry = self.plugin / "agents/reader.md"
+        original = entry.read_bytes()
+        read = Path.read_bytes
+
+        def denied(file):
+            if file == entry:
+                raise PermissionError()
+            return read(file)
+
+        update_role("reader", description="Other files can change", **self.user_scope)
+        for prune in (False, True):
+            if prune:
+                delete_role("reader", **self.user_scope)
+            with patch.object(Path, "read_bytes", denied):
+                result = studio.sync_client_shortcuts(self.cfg, target="all", **self.roots)
+            self.assertEqual(entry.read_bytes(), original)
+            self.assertEqual(result["skipped_unmanaged"], ["agents/reader.md"])
+            self.assertEqual(result["clients"]["antigravity"]["synced_roles"], [])
+            self.assertEqual(len(result["removed_files" if prune else "written_files"]), 2)
+
+    def test_late_edit_is_rechecked_before_antigravity_writes(self) -> None:
+        self._install()
+        create_role("reader", **self.user_scope)
+        studio.sync_antigravity_shortcuts(self.cfg, **self.roots)
+        update_role("reader", description="New description", **self.user_scope)
+        skill = self.plugin / "skills/reader/SKILL.md"
+        apply = studio._apply_sync
+
+        def concurrent_edit(plan, owners):
+            skill.write_bytes(skill.read_bytes() + b"local change\n")
+            apply(plan, owners)
+
+        with patch.object(studio, "_apply_sync", concurrent_edit):
+            report = studio.sync_antigravity_shortcuts(self.cfg, **self.roots)
+        self.assertTrue(skill.read_bytes().endswith(b"local change\n"))
+        self.assertEqual(report["skipped_unmanaged"], ["skills/reader/SKILL.md"])
+        self.assertEqual(report["written_files"], ["agents/reader.md"])
+        self.assertEqual(report["synced_roles"], [])
+
+
     def test_single_and_dual_sync_share_lock_through_discovery_and_write(self) -> None:
         self._install()
         create_role("reader", **self.user_scope)
@@ -337,6 +463,8 @@ class ShortcutSyncTests(unittest.TestCase):
         write = studio.atomic_write_text
         for failed, other, root in (("antigravity", "codex", self.plugin),
                                     ("codex", "antigravity", self.skills)):
+            update_role("reader", description=f"Change for {failed}", **self.user_scope)
+
             def fail_one(path, text):
                 if root in path.parents:
                     raise OSError("write failed")
@@ -349,6 +477,7 @@ class ShortcutSyncTests(unittest.TestCase):
                 self.assertEqual(result["clients"][other]["status"], "ok")
                 self.assertEqual(result["written_files"], result["clients"][other]["written_files"])
                 self.assertEqual(result["synced_roles"], ["reader"])
+        update_role("reader", description="Final change", **self.user_scope)
         with patch.object(studio, "atomic_write_text", side_effect=OSError("write failed")):
             with self.assertRaisesRegex(RolesError, "write failed"):
                 studio.sync_client_shortcuts(self.cfg, target="all", **self.roots)
@@ -868,6 +997,7 @@ for (const [id, other] of [["quick-sync", {status:"skipped", reason:"missing"}],
   for (const text of ["Antigravity", "Codex", other.status, ">ok<", "&lt;own&gt;", "manual",
                       "reader", "panel", "new", "old",
                       other.reason || "&lt;failed&gt;", "写入 1", "清理 1"]) assert.ok(html.includes(text), text);
+  assert.match(html, /已保留手工修改或缺少可靠摘要/);
   assert.equal(html.includes("部分同步失败"), other.status === "error");
 }
 clearTimeout(toastTimer);

@@ -207,6 +207,18 @@ class MCPStdioE2ETests(unittest.TestCase):
                     for relative in result["written_files"]:
                         self.assertTrue((dest / relative).resolve().is_relative_to(dest))
                         self.assertTrue((dest / relative).is_file())
+                changed = (plugin / "agents/writer.md", skills / "reader/SKILL.md")
+                manual = {file: file.read_bytes() + b"local edit\n" for file in changed}
+                for file, data in manual.items():
+                    file.write_bytes(data)
+                repeat = tool("studio_overview_action", {
+                    **roots, "operation": "sync_shortcuts", "target": "all",
+                })
+                self.assertEqual(repeat["written_files"], [])
+                self.assertCountEqual(repeat["skipped_modified"], ["agents/writer.md", "reader/SKILL.md"])
+                self.assertEqual(repeat["clients"]["antigravity"]["synced_roles"], ["reader"])
+                self.assertEqual(repeat["clients"]["codex"]["synced_roles"], ["writer"])
+                self.assertEqual({file: file.read_bytes() for file in manual}, manual)
                 for directory in (plugin / "skills", skills):
                     text = (directory / "reader" / "SKILL.md").read_text(encoding="utf-8")
                     for marker in ('role_session(action="route", auto_activate=false,',

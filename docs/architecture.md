@@ -131,6 +131,10 @@ CLI 与 MCP 共用 [`route_session`](../src/agent_workshop/roles/session.py)。�
 - [Antigravity](clients/antigravity.md) 在插件的 `skills/` 与 `agents/` 生成技能和 Agent 入口，由插件规则引导首轮路由。
 - [Codex](clients/codex.md#首轮路由与常驻协作) 在 `~/.codex/skills` 生成托管技能，跳过 `.system`、手写技能和 `sha256` 校验不符的文件。由 `custom-roles-teams` 技能或用户级规则引导首轮路由。
 
+双端在覆盖和清理前都检查文件归属、入口名称和原始字节的 SHA-256。摘要仅用于发现变更。重复同步会保留内容相同的文件及其修改时间。旧版无摘要入口、手改文件和归属不明的文件均保留。需要重新生成时，先核对差异并备份，确认后将原文件移出入口目录，再同步。
+
+`written_files` 只统计实际写入。各端 `synced_roles` 和 `synced_teams` 包含内容一致的完整入口，Antigravity 必须同时具备两个文件。双端汇总按名称去重，判断某一端是否就绪请看 `clients`。Codex 和双端报告将有归属但缺少有效摘要的入口列入 `skipped_modified`，Antigravity 单端沿用 `skipped_unmanaged`。
+
 ### 经验写入与回滚
 
 - **直接记录** 要求用户明确纠错，且目标专员、适用前提 `trigger`、正确做法 `rule` 和用户给出的原因 `reason` 都明确。用 `role_learn(action="record", ...)` 写入，重试复用 `idempotency_key`。成功后在回复末尾显示 `notice`，收到撤销口令时用原 `role_name` 和 `lesson_id` 调用 `undo`。禁止补造原因。

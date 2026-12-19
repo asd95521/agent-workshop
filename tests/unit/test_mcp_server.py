@@ -1397,7 +1397,7 @@ class MCPToolTests(unittest.TestCase):
             self.assertEqual(report["synced_roles"], ["shared"] * (2 if project else 1))
             self.assertEqual(report["synced_teams"], ["shared"] * (2 if project else 1))
             self.assertEqual(report["removed_files"], [])
-            self.assertEqual(set(report["written_files"]), set(paths_by_owner[None] + paths))
+            self.assertEqual(set(report["written_files"]), set(paths))
             for index, path in enumerate(paths):
                 content = (plugin / path).read_text(encoding="utf-8")
                 self.assertIn(f"<!-- agent-workshop-sync-owner: {owner} -->", content)
@@ -1448,12 +1448,13 @@ class MCPToolTests(unittest.TestCase):
         report = self.call_tool("studio_overview_action", {
             "operation": "sync_shortcuts", "plugin_dir": str(plugin), "user_root": str(user), "user_only": True,
         })["structuredContent"]
-        self.assertEqual(report["synced_roles"], ["partial"])
+        self.assertEqual(report["synced_roles"], [])
         self.assertEqual(report["synced_teams"], [])
         self.assertEqual(report["written_files"], ["agents/partial.md"])
-        self.assertCountEqual(report["skipped_unmanaged"], conflicts)
-        self.assertCountEqual(report["removed_files"], legacy_paths)
-        for path, content in {**conflicts, **unreadable_stale}.items():
+        protected = {**conflicts, **unreadable_stale, **dict.fromkeys(legacy_paths, legacy)}
+        self.assertCountEqual(report["skipped_unmanaged"], protected)
+        self.assertEqual(report["removed_files"], [])
+        for path, content in protected.items():
             self.assertEqual((plugin / path).read_bytes(), content)
 
     def test_shortcut_cleanup_checks_the_skill_file_before_reading_it(self) -> None:

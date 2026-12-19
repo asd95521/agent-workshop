@@ -61,7 +61,7 @@ trusted_auto_activation_projects = []
 在项目根目录运行 `agent-workshop role sync-shortcuts --target codex --json`，将快捷技能写入 `~/.codex/skills`。需要双端同步时用 `agent-workshop role sync-shortcuts --target all`（CLI 默认值），同时生成 Antigravity 插件的 `skills/` 和 `agents/` 入口。Studio 应用内对应 `studio_overview_action(operation="sync_shortcuts", target="all")`，省略 `target` 时只同步 Antigravity。更新定义后重新同步，按 `clients` 核对双端结果。
 
 - `.system` 等隐藏目录、手写技能和其他作用域的入口受保护。检查 `skipped_unmanaged` 了解跳过项。
-- 仅更新或清理当前作用域中归属明确、摘要一致的托管文件。同步器校验去掉摘要行后的原始内容，连换行符也参与 `sha256` 计算。手改导致摘要不符时保留原文件，列入 `skipped_modified`。
+- 仅更新或清理当前作用域中归属明确、摘要一致的托管文件。同步器校验去掉摘要行后的原始内容，连换行符也参与 `sha256` 计算。手改或缺少可靠摘要时保留原文件，归属明确的列入 `skipped_modified`。内容相同的文件不重写。需要重新生成时，先核对差异并备份，确认后将原件移出入口目录，再同步。
 
 ### 在 Studio 编辑经验
 

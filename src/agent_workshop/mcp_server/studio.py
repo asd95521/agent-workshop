@@ -526,17 +526,6 @@ def _shortcut_metadata(owner: str) -> str:
     return f"{SHORTCUT_MARKER}\n<!-- agent-workshop-sync-owner: {owner} -->\n"
 
 
-def _read_shortcut_owner(path: Path) -> str | None:
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (UnicodeDecodeError, OSError):
-        return None
-    if SHORTCUT_MARKER not in text.splitlines():
-        return None
-    match = _SHORTCUT_OWNER.search(text)
-    return match.group(1) if match else "user"
-
-
 def _shortcut_slug(slug: str) -> str:
     if len(slug) <= 64:
         return slug
@@ -587,7 +576,7 @@ class _Shortcut:
     kind: str
     definition: dict[str, Any]
 
-    def render(self, slug: str, *, agent: bool = False, codex: bool = False) -> str:
+    def render(self, slug: str, *, agent: bool = False) -> str:
         data = self.definition
         name = data["name"]
         activation = data.get("activation") or {}
@@ -630,11 +619,9 @@ class _Shortcut:
             f"---\nname: {slug}\ndescription: {_yaml_quote(_shortcut_description(base, activation))}\n"
             f"---\n\n{metadata}{body}\n\n{instructions}"
         )
-        if codex:
-            digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
-            signed = f"{metadata}<!-- agent-workshop-sync-sha256: {digest} -->\n"
-            content = content.replace(metadata, signed, 1)
-        return content
+        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        stamped = f"{metadata}<!-- agent-workshop-sync-sha256: {digest} -->\n"
+        return content.replace(metadata, stamped, 1)
 
 
 def _discover_shortcuts(project: Path | None, user: Path) -> tuple[dict[str, _Shortcut], set[str]]:
@@ -725,22 +712,28 @@ def _client_root(client: str, override: Path | None) -> Path:
     raise _ClientMissing(f"Antigravity plugin directory has no plugin.json or mcp_config.json: {root}")
 
 
-def _codex_ownership(path: Path) -> tuple[str | None, bool]:
-    """Return explicit owner and integrity. Hash the exact bytes, including line endings."""
-    raw = path.read_bytes()
+def _shortcut_integrity(path: Path, raw: bytes) -> tuple[str | None, str]:
+    """Inspect a single read. Never infer ownership from a legacy marker alone."""
     # Even a damaged body may have a recognizable header. Never trust lossy decoding.
     text = raw.decode("utf-8", errors="replace")
     lines = text.splitlines()
     owners = [m[1] for line in lines if (m := _SHORTCUT_OWNER.fullmatch(line))]
-    if SHORTCUT_MARKER not in lines or len(owners) != 1:
-        return None, False
+    if (lines.count(SHORTCUT_MARKER) != 1 or len(owners) != 1
+            or not re.fullmatch(r"user|project:[0-9a-f]{12}", owners[0])):
+        return None, "unmanaged"
+    owner = owners[0]
     digest = _SHORTCUT_DIGEST.search(text)
+    if digest is None:
+        return owner, "modified" if "agent-workshop-sync-sha256:" in text else "unsigned"
+    slug = path.parent.name if path.name == "SKILL.md" else path.stem
     unsigned, count = _SHORTCUT_DIGEST.subn("", text)
     valid = (
-        count == 1 and digest is not None and text.encode("utf-8") == raw
+        count == 1 and text.encode("utf-8") == raw
+        and text.startswith(f"---\nname: {slug}\n")
+        and text[:digest.start()].endswith(_shortcut_metadata(owner))
         and hashlib.sha256(unsigned.encode("utf-8")).hexdigest() == digest[1]
     )
-    return owners[0], valid
+    return owner, "intact" if valid else "modified"
 
 
 @dataclass
@@ -760,7 +753,7 @@ def _prepare_sync(
     agents = root / "agents"
     desired = {}
     for slug, shortcut in shortcuts.items():
-        desired[skills / slug / "SKILL.md"] = (shortcut, shortcut.render(slug, codex=codex))
+        desired[skills / slug / "SKILL.md"] = (shortcut, shortcut.render(slug))
         if not codex:
             desired[agents / f"{slug}.md"] = (shortcut, shortcut.render(slug, agent=True))
     for path, (_, content) in desired.items():
@@ -769,10 +762,10 @@ def _prepare_sync(
 
     report: dict[str, Any] = {
         "synced_roles": [], "synced_teams": [], "written_files": [],
-        "removed_files": [], "skipped_unmanaged": [],
+        "removed_files": [], "skipped_unmanaged": [], "skipped_modified": [],
     }
     if codex:
-        report.update(target="codex", skills_dir=str(root), skipped_modified=[])
+        report.update(target="codex", skills_dir=str(root))
     else:
         report["plugin_dir"] = str(root)
 
@@ -785,14 +778,15 @@ def _prepare_sync(
                 continue
             skill = sub / "SKILL.md"
             present = _check_real_file(skill)
-            if codex and sub.name.startswith("."):
-                report["skipped_unmanaged"].append(f"{sub.name}/SKILL.md" if present else sub.name)
+            if sub.name.startswith("."):
+                hidden = skill if present else sub
+                report["skipped_unmanaged"].append(hidden.relative_to(root).as_posix())
             elif present:
                 existing.append(skill)
-            elif codex and any(sub.iterdir()):
+            elif any(sub.iterdir()):
                 # Never turn a populated user directory into a managed skill.
                 desired.pop(skill, None)
-                report["skipped_unmanaged"].append(sub.name)
+                report["skipped_unmanaged"].append(sub.relative_to(root).as_posix())
     if not codex and _check_real_dir(agents, "agents"):
         for path in sorted(agents.iterdir()):
             if path.suffix == ".md" and _check_real_file(path):
@@ -805,21 +799,25 @@ def _apply_sync(plan: _SyncPlan, active_owners: set[str]) -> None:
     for directory in ([root] if plan.codex else [root / "skills", root / "agents"]):
         if not _check_real_dir(directory, "shortcut directory"):
             directory.mkdir()
-    written = set()
+    ready: dict[tuple[str, str, str], int] = {}
     for path in dict.fromkeys([*plan.desired, *plan.existing]):
         relative = path.relative_to(root).as_posix()
         desired = plan.desired.get(path)
         # Recheck at the point of use. Only the selected owners can prune stale files.
+        raw = None
         if _check_real_file(path):
-            if plan.codex:
-                owner, intact = _codex_ownership(path)
-            else:
-                owner, intact = _read_shortcut_owner(path), True
+            try:
+                raw = path.read_bytes()
+            except PermissionError:
+                # An unreadable entry cannot establish ownership, even if it is stale.
+                report["skipped_unmanaged"].append(relative)
+                continue
+            owner, integrity = _shortcut_integrity(path, raw)
             if owner not in active_owners or (desired and owner != desired[0].owner):
-                if plan.codex or desired:
+                if plan.codex or desired or (owner is None and SHORTCUT_MARKER.encode() in raw):
                     report["skipped_unmanaged"].append(relative)
                 continue
-            if not intact:
+            if integrity != "intact":
                 report["skipped_modified"].append(relative)
                 continue
             if not desired:
@@ -830,12 +828,14 @@ def _apply_sync(plan: _SyncPlan, active_owners: set[str]) -> None:
                 continue
         if desired:
             shortcut, content = desired
-            atomic_write_text(path, content)
-            report["written_files"].append(relative)
+            if raw != content.encode("utf-8"):
+                atomic_write_text(path, content)
+                report["written_files"].append(relative)
             name = shortcut.definition["name"]
             entity = (shortcut.owner, shortcut.kind, name)
-            if entity not in written:
-                written.add(entity)
+            ready[entity] = ready.get(entity, 0) + 1
+            # Antigravity requires both the skill and the agent entry.
+            if ready[entity] == (1 if plan.codex else 2):
                 report[f"synced_{shortcut.kind}s"].append(name)
 
 
@@ -882,6 +882,9 @@ def _sync_shortcuts(
                 clients[client] = {**plan.report, "status": "error", "error": str(exc)}
             else:
                 if not both:
+                    if not plan.codex:
+                        # The single-client Antigravity response predates skipped_modified.
+                        plan.report["skipped_unmanaged"].extend(plan.report.pop("skipped_modified"))
                     return plan.report
                 clients[client] = {**plan.report, "status": "ok"}
 

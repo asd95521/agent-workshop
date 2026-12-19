@@ -2152,12 +2152,13 @@ function renderShortcutReport(report) {
   const counts = (item) => [
     `专员 ${item.synced_roles?.length ?? 0}`, `编队 ${item.synced_teams?.length ?? 0}`,
     `写入 ${item.written_files?.length ?? 0}`, `清理 ${item.removed_files?.length ?? 0}`,
-    `跳过未托管 ${item.skipped_unmanaged?.length ?? 0}`, `跳过已修改 ${item.skipped_modified?.length ?? 0}`,
+    `跳过未托管 ${item.skipped_unmanaged?.length ?? 0}`, `保留修改或缺少摘要 ${item.skipped_modified?.length ?? 0}`,
   ].map(escapeHtml).join(" · ");
   const clients = [["antigravity", "Antigravity"], ["codex", "Codex"]];
   byId("sync-result").innerHTML = `
     ${report.partial_failure ? '<div class="callout warn" role="alert">部分同步失败，请检查下方错误后重试。</div>' : ""}
     <p>合计 · ${counts(report)}</p>
+    ${report.skipped_modified?.length ? '<p class="callout warn">已保留手工修改或缺少可靠摘要的旧入口。请先核对差异并备份。确认需要重新生成时，将原件移出入口目录后再同步。</p>' : ""}
     ${clients.map(([key, label]) => {
       const item = report.clients[key];
       const tone = { ok: "ok", skipped: "warn", error: "bad" }[item.status];
@@ -2175,7 +2176,7 @@ function renderShortcutReport(report) {
             ${reportList("清理文件", item.removed_files)}
           </details>` : ""}
           ${reportList("已跳过未托管的入口", item.skipped_unmanaged)}
-          ${reportList("已保留手动修改的入口", item.skipped_modified)}`}
+          ${reportList("已保留手动修改或缺少可靠摘要的入口", item.skipped_modified)}`}
       </section>`;
     }).join("")}`;
   byId("sync-dialog").showModal();
@@ -2303,7 +2304,7 @@ function renderOverview() {
     <div class="card"><div class="card-head"><h3>Antigravity 与 Codex 快捷入口</h3><span class="card-sub">MCP Resources 与 Prompts 实时生效</span></div>
       <div class="card-body">
         ${snapshot.modules.roles
-          ? `<p class="hint">将当前专员与编队同步到 Antigravity 插件的 <code>skills/</code>、<code>agents/</code> 和 Codex 的 <code>skills/</code>。同步前执行 Secret Guard 检查，跳过未托管的入口，保留手动修改过的 Codex 技能。</p>
+          ? `<p class="hint">将当前专员与编队同步到 Antigravity 插件的 <code>skills/</code>、<code>agents/</code> 和 Codex 的 <code>skills/</code>。同步前执行 Secret Guard 检查，跳过未托管的入口。两端都会保留手工修改或缺少可靠摘要的文件，内容相同的文件不重写。</p>
             <div class="row-wrap">
               <button type="button" id="sync-shortcuts" class="btn-primary">同步双端快捷入口</button>
             </div>`

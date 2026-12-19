@@ -1040,6 +1040,15 @@ class RolesRegistryTests(unittest.TestCase):
         self.assertEqual(report["synced_roles"], ["shared"])
         self.assertTrue((skills / "shared/SKILL.md").is_file())
         self.assertTrue((plugin / "agents/shared.md").is_file())
+        agent = plugin / "agents/shared.md"
+        modified = agent.read_bytes() + b"local change\n"
+        agent.write_bytes(modified)
+        repeat = self._cli(*args, "--user-only")
+        self.assertEqual(repeat["written_files"], [])
+        self.assertEqual(repeat["clients"]["antigravity"]["skipped_modified"], ["agents/shared.md"])
+        self.assertEqual(repeat["clients"]["antigravity"]["synced_roles"], [])
+        self.assertEqual(repeat["clients"]["codex"]["synced_roles"], ["shared"])
+        self.assertEqual(agent.read_bytes(), modified)
         codex = self._cli(*args, "--target", "codex")
         self.assertCountEqual(codex["synced_roles"], ["shared", "local"])
         self.assertFalse(list((plugin / "agents").glob("proj-*.md")))
