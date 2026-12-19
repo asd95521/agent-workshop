@@ -13,6 +13,7 @@ from typing import Any
 from agent_workshop.core.config import ALLOWED_SANDBOXES, AppConfig, ConfigError, load_config
 from agent_workshop.core.locking import FileLockError
 from agent_workshop.roles import RolesError
+from agent_workshop.roles.context import preview_context
 from agent_workshop.roles.evolution import (
     discard_candidate,
     distill_lessons,
@@ -114,6 +115,45 @@ def _load_roles_config(args: argparse.Namespace, project: Path) -> AppConfig:
     return cfg
 
 
+def _add_context_preview(commands: argparse._SubParsersAction) -> None:
+    preview = commands.add_parser("preview", help="Preview a saved definition's context without activation.")
+    preview.add_argument("name")
+    preview.add_argument("--scope", choices=("project", "user"), required=True)
+    preview.add_argument("--user-only", action="store_true", help="Ignore project member definitions.")
+    preview.add_argument("--query", default="")
+    preview.add_argument("--tag", action="append", dest="tags", default=[])
+    preview.add_argument("--topic-limit", type=int, default=10)
+    preview.add_argument("--char-budget", type=int, default=16000, help="Character budget per role.")
+
+
+def _preview(args: argparse.Namespace, cfg: AppConfig, kind: str, **roots: Any) -> dict[str, Any]:
+    if args.user_only:
+        if args.scope != "user":
+            raise RolesError("--user-only requires --scope user.")
+        roots["project_root"] = None
+    return preview_context(
+        kind, args.name, scope=args.scope, query=args.query, tags=args.tags, topic_limit=args.topic_limit,
+        char_budget=args.char_budget, extra_patterns=cfg.secret_guard.extra_patterns, **roots,
+    )
+
+
+def _print_preview(report: dict[str, Any]) -> None:
+    print(f"{report['name']} [{report['scope']}] context only: {report['transport']['context_bytes']} bytes"
+          " (MCP delivery unverified)")
+    if "charter" in report:
+        charter = report["charter"]
+        print(f"TEAM.md ({charter['chars']} chars) {charter.get('excerpt', '')}")
+    for member in report["members"]:
+        print(f"{member['name']} [{member['scope']}] {member['prompt_chars']}/{report['char_budget']} chars")
+        for part in member["sections"]:
+            detail = " ".join(str(part[k]) for k in ("kind", "tier", "position", "lesson_id") if k in part)
+            print(f"  {detail}: {part['status']} {part['visible_chars']}/{part['chars']}"
+                  f" {part.get('reason', '')}")
+            if "excerpt" in part:
+                print(part["excerpt"] + ("…" if part["excerpt_shortened"] else ""))
+    print("Skill and reference listings do not indicate execution or reading.")
+
+
 def register_role_subcommands(subparsers: argparse._SubParsersAction) -> None:
     """Attach the role commands to an existing CLI parser."""
     role = subparsers.add_parser("role", help="Manage role definitions and lessons.")
@@ -136,6 +176,7 @@ def register_role_subcommands(subparsers: argparse._SubParsersAction) -> None:
     update.add_argument("--desc", dest="description")
     _add_activation_arguments(update, update=True)
 
+    _add_context_preview(commands)
     commands.add_parser("list", help="List visible role metadata.")
     sync = commands.add_parser("sync-shortcuts", help="Sync managed role and team shortcuts.")
     health = commands.add_parser("health", help="Inspect definitions, references and client files without changes.")
@@ -273,6 +314,8 @@ def _run_role(args: argparse.Namespace) -> int:
                 default_sandbox=args.sandbox, extra_patterns=cfg.secret_guard.extra_patterns,
                 **_activation_edits(args, load_role, **roots), **roots,
             )
+        elif args.role_command == "preview":
+            result = _preview(args, cfg, "role", **roots)
         elif args.role_command == "list":
             result = list_roles(**roots)
         elif args.role_command in ("sync-shortcuts", "health"):
@@ -368,6 +411,8 @@ def _run_role(args: argparse.Namespace) -> int:
 
     if json_output:
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    elif args.role_command == "preview":
+        _print_preview(result)
     elif args.role_command == "list":
         for role in result:
             print(f"{role['name']} [{role['scope']}] {role['description']}")
@@ -416,6 +461,7 @@ def register_team_subcommands(subparsers: argparse._SubParsersAction) -> None:
     update.add_argument("--desc", dest="description")
     _add_activation_arguments(update, update=True)
 
+    _add_context_preview(commands)
     commands.add_parser("list", help="List visible team metadata.")
     load = commands.add_parser("load", help="Read a team's instructions.")
     load.add_argument("name")
@@ -469,6 +515,8 @@ def _run_team(args: argparse.Namespace) -> int:
                 description=args.description, extra_patterns=cfg.secret_guard.extra_patterns,
                 **_activation_edits(args, load_team, **roots), **roots,
             )
+        elif args.team_command == "preview":
+            result = _preview(args, cfg, "team", **roots)
         elif args.team_command == "list":
             result = list_teams(**roots)
         elif args.team_command == "load":
@@ -500,6 +548,8 @@ def _run_team(args: argparse.Namespace) -> int:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     elif args.team_command == "load":
         print(result["team_md"] or result["description"], end="")
+    elif args.team_command == "preview":
+        _print_preview(result)
     elif args.team_command == "list":
         for team in result:
             print(f"{team['name']} [{team['kind']}, {team['scope']}] {team['description']}")

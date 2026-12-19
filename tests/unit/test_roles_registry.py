@@ -1029,6 +1029,25 @@ class RolesRegistryTests(unittest.TestCase):
         self.assertEqual(stderr.getvalue(), "")
         return stdout.getvalue() if plain else json.loads(stdout.getvalue())
 
+    def test_context_preview_cli_pins_definition_scope_and_limits_member_resolution(self) -> None:
+        for scope in ("project", "user"):
+            create_role("shared", scope=scope, role_md=scope, **self.roots)
+        create_team("group", scope="user", members=["shared"], team_md="公约", **self.roots)
+        args = ("--scope", "user", "--query", "check", "--tag", "one", "--tag", "two",
+                "--topic-limit", "0", "--char-budget", "3")
+        direct = self._cli("role", "preview", "shared", *args)
+        team = self._cli("team", "preview", "group", *args)
+        only = self._cli("team", "preview", "group", *args, "--user-only")
+        self.assertEqual([r["members"][0]["sections"][0]["excerpt"] for r in (direct, team, only)],
+                         ["use", "pro", "use"])
+        self.assertEqual(team["charter"]["excerpt"], "公约")
+        self.assertIn("MCP delivery unverified", self._cli("team", "preview", "group", *args, plain=True))
+        invalid = self._cli("role", "preview", "shared", "--scope", "project", "--user-only", error=True)
+        self.assertIn("--scope user", invalid["error"])
+        self.assertFalse((self.root / "state").exists())
+        (self.root / "user.toml").write_text("[modules]\nroles = false\n", encoding="utf-8")
+        self.assertIn("disabled", self._cli("role", "preview", "shared", *args, error=True)["error"])
+
     def test_role_health_cli_checks_scopes_and_does_not_follow_linked_references(self) -> None:
         source = dict(name="manual", summary="local", path="docs", index_file="ref/index.md")
         create_role("reader", skills=["lookup"], knowledge=[source], **self.roots)

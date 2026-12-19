@@ -628,53 +628,14 @@ def build_role_context(
     state_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Build a bounded, read-only prompt from a name or a team's loaded role snapshot."""
-    from agent_workshop.roles.lessons import _lesson_body, _select_lessons, parse_lessons_document
+    from .context import assemble_role_context
 
     if type(char_budget) is not int or char_budget < 0:
         raise RolesError("char_budget must be a non-negative integer.")
     role = name if isinstance(name, RoleSpec) else load_role(
         name, project_root=project_root, user_root=user_root,
     )
-    doc = parse_lessons_document(role.lessons_md)
-    selected, _ = _select_lessons(doc.entries, role.core_lessons_limit, query, tags, topic_limit)
-    parts = [role.role_md, role.playbook_md]
-    if role.skills:
-        parts.append("## Bound Skills\n\n" + "\n".join(f"- {skill}" for skill in role.skills))
-    sources = []
-    if role.knowledge:
-        entries = []
-        for source in role.knowledge:
-            path = "" if Path(source.path).is_absolute() else source.path
-            sources.append({**asdict(source), "path": path})
-            location = "/".join(filter(None, (path, source.index_file)))
-            hint = f" ({location})" if location else ""
-            entries.append(f"- {source.name}{hint} — {source.summary}")
-        parts.append("## Knowledge Index\n\n" + "\n".join(entries))
-    prompt = "\n\n".join(part.strip() for part in parts) + "\n"
-    lesson_ids = []
-    if not doc.entries:
-        prompt += "\n" + role.lessons_md.strip() + "\n"
-    else:
-        def visible(text: str) -> str:
-            return re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.DOTALL).strip()
-
-        notes = visible(doc.handwritten)
-        notes = f"\n{notes}\n" if notes else ""
-        # Reserve whole core lessons first, then handwritten guidance, then ranked topics.
-        remaining = max(0, char_budget - len(prompt))
-        blocks = []
-        for entry in selected:
-            block = f"\n{visible(_lesson_body(entry))}\n"
-            reserve = len(notes) if entry.tier == "topic" else 0
-            if len(block) + reserve <= remaining:
-                lesson_ids.append(entry.lesson_id)
-                blocks.append(block)
-                remaining -= len(block)
-        prompt += notes[:remaining] + "".join(blocks)
-    return {
-        "role_name": role.name, "scope": role.scope, "skills": list(role.skills),
-        "knowledge_sources": sources, "lesson_ids": lesson_ids, "prompt": prompt[:char_budget],
-    }
+    return assemble_role_context(role, query=query, tags=tags, topic_limit=topic_limit, char_budget=char_budget)
 
 
 def render_role_prompt(

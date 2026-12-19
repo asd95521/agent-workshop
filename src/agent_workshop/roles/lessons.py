@@ -302,6 +302,7 @@ def _record_hits(role: RoleSpec, state_dir: Path | None, entries: Sequence[Lesso
 
 def _select_lessons(
     entries: Sequence[LessonEntry], core_limit: int, query: str, tags: Sequence[str], topic_limit: int,
+    *, excluded: dict[str, str] | None = None,
 ) -> tuple[list[LessonEntry], bool]:
     if type(topic_limit) is not int or topic_limit < 0:
         raise RolesError("topic_limit must be a non-negative integer.")
@@ -314,10 +315,15 @@ def _select_lessons(
     topics = []
     for entry in entries:
         if entry.status != "active":
+            if excluded is not None:
+                excluded[entry.lesson_id] = "retired"
             continue
         if entry.tier == "core":
             core.append(entry)
-        elif topic_limit and (wanted or terms):
+            continue
+        if excluded is not None:
+            excluded[entry.lesson_id] = "no_match"
+        if (topic_limit or excluded is not None) and (wanted or terms):
             labels = {tag.casefold() for tag in entry.tags}
             text = " ".join((entry.trigger, entry.rule, entry.reason, *entry.tags)).casefold()
             # A tag can occur inside a longer query without whitespace boundaries.
@@ -328,6 +334,13 @@ def _select_lessons(
     # An explicit tag match outranks free text. Ties keep document order.
     topics.sort(key=lambda pair: pair[0], reverse=True)
     selected = core[:core_limit] + [entry for _, entry in topics[:topic_limit]]
+    if excluded is not None:
+        for entry in core[core_limit:]:
+            excluded[entry.lesson_id] = "core_limit"
+        for _, entry in topics[topic_limit:]:
+            excluded[entry.lesson_id] = "topic_limit"
+        for entry in selected:
+            excluded.pop(entry.lesson_id, None)
     return selected, len(core) > core_limit
 
 

@@ -1308,6 +1308,35 @@ class MCPToolTests(unittest.TestCase):
             self.assertFalse((plugin_dir / "skills" / "review-crew").exists())
             self.assertTrue(unmanaged.is_file())
 
+    def test_studio_context_preview_requires_exact_scope_and_accepts_only_read_inputs(self) -> None:
+        roots = {"user_root": self.root / "user", "project_root": self.root / "project"}
+        for scope in ("user", "project"):
+            create_role("shared", scope=scope, role_md=f"{scope} 中文", **roots)
+        create_team("board", scope="user", members=["shared"], **roots)
+        args = {k: str(v) for k, v in roots.items()}
+        for kind, name in (("role", "shared"), ("team", "board")):
+            tool = f"studio_{kind}_manage"
+            base = {**args, "operation": "context_preview", "name": name}
+            for extra in ({}, {"scope": "user", "force": False}, {"scope": "user", "record_hits": True},
+                          {"scope": "user", "char_budget": True}, {"scope": "user", "tags": ["x", 1]},
+                          {"scope": "user", "role_md": "change"}, {"scope": "user", "apply": False},
+                          {"scope": "user", "operation": "load", "query": "x"}):
+                res = self.request("tools/call", params={"name": tool, "arguments": {**base, **extra}})
+                self.assertEqual(res["error"]["code"], -32602)
+            ok = {**base, "scope": "user", "query": "demo", "tags": ["案例"], "topic_limit": 0}
+            result = self.call_tool(tool, {**ok, "char_budget": 3})["structuredContent"]
+            self.assertEqual(result["scope"], "user")
+            self.assertEqual(result["target_type"], kind)
+            self.assertEqual(result["members"][0]["sections"][0]["excerpt"], "use" if kind == "role" else "pro")
+            self.assertNotIn(self.root.name, str(result))
+            self.call_tool(tool, {**ok, "char_budget": -1}, is_error=True)
+            self.assertFalse(self.state_dir.exists())
+            self.config.write_text('[secret_guard]\nextra_patterns = ["hidden-42"]\n', encoding="utf-8")
+            protected = self.call_tool(tool, {**ok, "query": "hidden-42"}, is_error=True)
+            self.assertNotIn("hidden-42", str(protected))
+            self.assertNotIn(self.root.name, str(protected))
+            self.config.write_text("", encoding="utf-8")
+
     def test_studio_health_only_accepts_client_selection_and_roots(self) -> None:
         user, project = self.root / "user", self.root / "project"
         create_role("reader", scope="user", user_root=user)

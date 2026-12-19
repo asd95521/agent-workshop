@@ -977,6 +977,56 @@ clearTimeout(toastTimer);
 """)
 
     @unittest.skipUnless(shutil.which("node"), "Studio interaction checks use the Node build runtime")
+    def test_context_preview_is_manual_scoped_escaped_and_never_submits_edits(self) -> None:
+        self.run_studio_checks(r"""
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const bot = {name:"reader", scope:"user", activation:{mode:"explicit"}, role_md:"", playbook_md:"",
+             allow_paths:[], skills:[], knowledge:[], max_lessons:30, core_lessons_limit:20, lessons_md:""};
+const team = {name:"panel", scope:"user", activation:{mode:"explicit"}, kind:"panel",
+              members:["reader"], shared_state_files:[], actions:{}};
+const info = {user_root:"user", modules:{roles:true}, roles:[bot], teams:[team]};
+reply = () => info;
+await tick();
+globalThis.FormData = class extends Map {
+  constructor(form) { super(Object.entries(form.values)); }
+};
+for (const [item, kind] of [[bot, "role"], [team, "team"]]) {
+  tab = kind === "role" ? "bots" : "teams";
+  editMode = false;
+  calls.length = 0;
+  if (kind === "role") renderBot(item); else renderTeam(item);
+  assert.match(byId("detail").innerHTML, /上下文预览/);
+  assert.equal(calls.length, 0);
+  const report = {target_type:kind,name:item.name,scope:item.scope,char_budget:7,transport:{context_bytes:8200},
+    members:[{name:"reader",scope:"user",lesson_ids:[],prompt_chars:7,budget_limited:true,sections:[
+      {kind:"role",status:"partial",start:0,end:7,visible_chars:7,chars:12,excerpt:"<img>",reason:"budget"},
+      {kind:"lesson",position:2,status:"omitted",tier:"topic",lesson_id:"L000",reason:"no_match",chars:5,visible_chars:0},
+    ]}]};
+  if (kind === "team") report.charter = {kind:"charter",status:"full",chars:2,visible_chars:2,start:0,end:2,excerpt:"公约"};
+  reply = () => report;
+  const form = byId("context-preview");
+  form.values = {query:"中文",tags:" one，two, ",char_budget:"7",topic_limit:"0"};
+  form.submit({preventDefault() {}});
+  await tick();
+  assert.deepEqual(calls,[{name:toolFor(tab),arguments:{...roots,name:item.name,scope:"user",
+    operation:"context_preview",query:"中文",tags:["one","two"],char_budget:7,topic_limit:0}}]);
+  const result = byId("context-result");
+  const html = result.innerHTML;
+  for (const text of ["&lt;img&gt;","部分进入","未进入","专题未命中","字符预算不足","[0, 7)","MCP 传输未验证"])
+    assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /L000|<img>/);
+  assert.equal(html.includes("编队公约"),kind === "team");
+  form.input();
+  assert.equal(result.textContent,"");
+  reply = () => ({...report,scope:"project"});
+  form.submit({preventDefault() {}});
+  await tick();
+  assert.match(byId("toast").textContent,/预览与所选定义不符/);
+}
+clearTimeout(toastTimer);
+""")
+
+    @unittest.skipUnless(shutil.which("node"), "Studio interaction checks use the Node build runtime")
     def test_health_check_is_manual_and_renders_distinct_client_evidence(self) -> None:
         self.run_studio_checks(r"""
 reply = () => ({user_root:"user", modules:{roles:true}});

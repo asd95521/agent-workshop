@@ -54,6 +54,9 @@ _KNOWLEDGE_ITEM = {
     "required": ["name", "path", "summary"],
     "additionalProperties": False,
 }
+_CONTEXT_PREVIEW = {
+    "query": _STRING, "tags": _STRING_ARRAY, "topic_limit": _INTEGER, "char_budget": _INTEGER,
+}
 _ROLE_RESOURCES = {
     "activation": _ACTIVATION,
     "skills": _STRING_ARRAY,
@@ -442,13 +445,13 @@ TOOL_DEFINITIONS = [
     ),
     _tool("studio_snapshot", "Refresh the selected Studio view.", _STUDIO_VIEW, meta=_APP_ONLY),
     _tool(
-        "studio_role_manage", "Edit a scoped bot definition or manage its learning candidates. "
+        "studio_role_manage", "Edit a scoped bot, preview its context, or manage its learning candidates. "
         "When updating lessons_md, send the original lessons_hash as expected_lessons_hash.",
         {
             "operation": {"type": "string", "enum": [
                 "load", "create", "update", "delete", "list_candidates", "propose", "promote",
                 "discard", "distill", "consolidate_preview", "consolidate_apply",
-                "rollback_lessons",
+                "rollback_lessons", "context_preview",
             ]},
             "name": _STRING, "scope": _SCOPE, "from_template": _NULLABLE_STRING,
             "description": _STRING, "default_sandbox": _SANDBOX, "backend": _NULLABLE_STRING,
@@ -458,21 +461,23 @@ TOOL_DEFINITIONS = [
             "target": {"type": "string", "enum": ["lessons", "playbook"], "default": "lessons"},
             "trigger": _STRING, "mistake": _STRING, "rule": _STRING, "evidence": _STRING,
             "slug": _STRING, "apply": _FALSE, "merged_entries": _STRING_ARRAY,
-            "force": _FALSE, **_ROLE_RESOURCES, **_CONSOLIDATION, **_STUDIO_ROOTS,
+            "force": _FALSE, **_ROLE_RESOURCES, **_CONSOLIDATION, **_CONTEXT_PREVIEW, **_STUDIO_ROOTS,
         },
         ("operation", "name"), meta=_APP_ONLY,
     ),
     _tool(
-        "studio_team_manage", "Edit a scoped team definition or inspect its squad state.",
+        "studio_team_manage", "Edit a scoped team, preview its context, or inspect squad state.",
         {
-            "operation": {"type": "string", "enum": ["load", "create", "update", "delete", "inspect_state"]},
+            "operation": {"type": "string", "enum": [
+                "load", "create", "update", "delete", "inspect_state", "context_preview",
+            ]},
             "name": _STRING, "scope": _SCOPE, "from_template": _NULLABLE_STRING,
             "kind": {"type": "string", "enum": ["panel", "race", "squad"]},
             "description": _STRING, "members": _STRING_ARRAY, "sandbox": _SANDBOX,
             "max_rounds": _INTEGER, "conflict_crosscheck": {"type": "boolean"}, "team_md": _STRING,
             "shared_state_files": _STRING_ARRAY, "actions": {"type": "object"},
             "activation": _ACTIVATION,
-            "force": _FALSE, **_STUDIO_ROOTS,
+            "force": _FALSE, **_CONTEXT_PREVIEW, **_STUDIO_ROOTS,
         },
         ("operation", "name"), meta=_APP_ONLY,
     ),

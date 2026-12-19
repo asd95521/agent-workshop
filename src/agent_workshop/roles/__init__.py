@@ -59,6 +59,7 @@ from .evolution import (  # noqa: E402
     propose_candidate,
     require_clean_text,
 )
+from .context import preview_context  # noqa: E402
 from .health import inspect_definitions  # noqa: E402
 from .team_runner import (  # noqa: E402
     inspect_team_state,
@@ -90,6 +91,7 @@ __all__ = [
     "activate_session",
     "apply_consolidate_lessons",
     "build_role_context",
+    "preview_context",
     "check_role_content",
     "check_session_activation",
     "deactivate_session",

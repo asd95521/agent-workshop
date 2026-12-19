@@ -225,6 +225,21 @@ class MCPStdioE2ETests(unittest.TestCase):
                                        for c in i["checks"] if c["status"] == "modified"],
                                       [("reader", "codex"), ("writer", "antigravity")])
                 self.assertEqual({file: file.read_bytes() for file in manual}, manual)
+
+                def snapshot():
+                    return {p: (p.read_bytes() if p.is_file() else None, p.stat().st_mtime_ns)
+                            for p in root.rglob("*")}
+
+                before = snapshot()
+                for kind, name, count in (("role", "reader", 1), ("team", "solver-race", 2)):
+                    evidence = tool(f"studio_{kind}_manage", {
+                        **roots, "operation": "context_preview", "scope": "user",
+                        "name": name, "query": "预览", "tags": ["demo"], "char_budget": 0,
+                    })
+                    self.assertEqual(len(evidence["members"]), count)
+                    self.assertTrue(all(m["prompt_chars"] == 0 for m in evidence["members"]))
+                    self.assertEqual(evidence["transport"]["status"], "unverified")
+                self.assertEqual(snapshot(), before)
                 for directory in (plugin / "skills", skills):
                     text = (directory / "reader" / "SKILL.md").read_text(encoding="utf-8")
                     for marker in ('role_session(action="route", auto_activate=false,',

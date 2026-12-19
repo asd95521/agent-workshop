@@ -25,6 +25,7 @@ from agent_workshop.roles import (
     load_role,
     parse_lessons_document,
     preview_consolidate_lessons,
+    preview_context,
     recall_lessons,
     record_lesson,
     render_role_prompt,
@@ -214,6 +215,43 @@ class RoleLessonsTests(unittest.TestCase):
         self.assertEqual(limited["lesson_ids"], ["L002"])
         self.assertNotIn("L004", limited["prompt"])
         self.assertFalse(self.state.exists())
+
+    def test_preview_uses_real_lesson_packing_and_only_names_whole_entries(self):
+        options = dict(query="mesh", tags=["solver"], topic_limit=1)
+        prompt = build_role_context("review", **options, **self.roots)["prompt"]
+        for limit in (0, 8, len(prompt) - 1, len(prompt), 16000):
+            actual = build_role_context("review", char_budget=limit, **options, **self.roots)
+            preview = preview_context("role", "review", char_budget=limit, scope="project",
+                                      **options, **self.roots)
+            member, = preview["members"]
+            entries = [s for s in member["sections"] if s["kind"] == "lesson"]
+            self.assertEqual(member["lesson_ids"], actual["lesson_ids"])
+            self.assertEqual([e["lesson_id"] for e in entries if e["status"] == "full"], actual["lesson_ids"])
+            if limit == len(prompt) - 1:
+                self.assertEqual(member["lesson_ids"], ["L002"])
+            if limit == len(prompt):
+                self.assertEqual(member["lesson_ids"], ["L002", "L004"])
+            reasons = {e["position"]: e.get("reason") for e in entries}
+            self.assertEqual([reasons[n] for n in (1, 3, 5, 6, 7)],
+                             ["topic_limit", "core_limit", "no_match", "retired", "retired"])
+            for entry in entries:
+                if entry.get("reason"):
+                    self.assertNotIn("lesson_id", entry)
+                    self.assertNotIn("excerpt", entry)
+                    self.assertNotIn(f"L{entry['position']:03}", json.dumps(preview))
+                else:
+                    self.assertEqual(entry["excerpt"], actual["prompt"][entry["start"]:entry["end"]])
+        zero = preview_context("role", "review", query="mesh", topic_limit=0, scope="project", **self.roots)
+        reasons = {e["position"]: e.get("reason") for e in zero["members"][0]["sections"]
+                   if e["kind"] == "lesson"}
+        self.assertEqual(reasons[1], "topic_limit")
+        self.assertEqual(reasons[5], "no_match")
+        self.assertFalse(self.state.exists())
+
+    def test_preview_checks_decoded_lesson_metadata_even_when_entry_is_retired(self):
+        self.path.write_text(_block("L001", tags="masked%2Dtag", status="retired"), encoding="utf-8")
+        with self.assertRaises(RolesError):
+            preview_context("role", "review", scope="project", extra_patterns=("masked-tag",), **self.roots)
 
     def test_invalid_recall_options_do_not_record_hits(self):
         for options in ({"topic_limit": -1}, {"topic_limit": True}, {"tags": "mesh"},

@@ -100,6 +100,7 @@ from agent_workshop.roles import (
     load_team,
     match_activation,
     preview_consolidate_lessons,
+    preview_context,
     promote_candidate,
     propose_candidate,
     recall_lessons,
@@ -135,9 +136,11 @@ _STUDIO_TEAM_EDIT_FIELDS = {
     "kind", "description", "members", "sandbox", "max_rounds", "conflict_crosscheck",
     "team_md", "shared_state_files", "actions", "activation",
 }
+_PREVIEW_FIELDS = {"query", "tags", "topic_limit", "char_budget"}
 _STUDIO_OPERATION_FIELDS = {
     "studio_role_manage": {
         "load": set(),
+        "context_preview": _PREVIEW_FIELDS,
         "delete": set(),
         "create": _STUDIO_ROLE_EDIT_FIELDS | {"from_template", "force"},
         "update": _STUDIO_ROLE_EDIT_FIELDS | {"expected_lessons_hash"},
@@ -152,6 +155,7 @@ _STUDIO_OPERATION_FIELDS = {
     },
     "studio_team_manage": {
         "load": set(),
+        "context_preview": _PREVIEW_FIELDS,
         "delete": set(),
         "inspect_state": set(),
         "create": _STUDIO_TEAM_EDIT_FIELDS | {"from_template", "force"},
@@ -280,6 +284,8 @@ def _validate_operation(tool: str, arguments: dict[str, Any]) -> set[str] | None
         operations = _STUDIO_OPERATION_FIELDS[tool]
         common = _STUDIO_COMMON_FIELDS
         required = _STUDIO_ROLE_REQUIRED_FIELDS if tool == "studio_role_manage" else {}
+        if operation == "context_preview":
+            required = {"context_preview": {"scope"}}
     else:
         return None
     if not isinstance(operation, str):
@@ -946,6 +952,8 @@ class AgentWorkshopMCPServer:
     ) -> _ToolResult:
         roots = {"project_root": project_root, "user_root": user_root}
         patterns = cfg.secret_guard.extra_patterns
+        if operation == "context_preview":
+            return preview_context("role", name, scope=scope, extra_patterns=patterns, **roots, **fields), False
         if operation == "create":
             scope = scope or ("project" if project_root else "user")
             create_role(name, scope=scope, from_template=from_template or "blank-role",
@@ -985,6 +993,8 @@ class AgentWorkshopMCPServer:
     ) -> _ToolResult:
         roots = {"project_root": project_root, "user_root": user_root}
         patterns = cfg.secret_guard.extra_patterns
+        if operation == "context_preview":
+            return preview_context("team", name, scope=scope, extra_patterns=patterns, **roots, **fields), False
         if operation == "create":
             scope = scope or ("project" if project_root else "user")
             create_team(name, scope=scope, force=force, from_template=from_template,

@@ -786,6 +786,85 @@ function showLessonConflict(bot, form, latest) {
   panel.scrollIntoView?.({block:"center"});
 }
 
+function contextPanel() {
+  return `<details class="card context-panel">
+    <summary>上下文预览 ${badge("只读")}</summary>
+    <div class="card-body">
+      <p class="hint">按已保存的定义组装。只列出技能名和资料索引，不会执行技能、查阅资料、激活会话或记录命中。</p>
+      <form id="context-preview" class="stack-sm">
+        <div class="grid-2">
+          ${inputField("query", "提问（选填）", "", 'autocomplete="off"')}
+          ${inputField("tags", "专题标签（逗号分隔）", "", 'autocomplete="off"')}
+        </div>
+        <div class="grid-2">
+          ${inputField("char_budget", "每位专员的字符预算", 16000, 'type="number" min="0" step="1" required')}
+          ${inputField("topic_limit", "专题经验上限", 10, 'type="number" min="0" step="1" required')}
+        </div>
+        <div><button type="submit" class="btn-primary">生成预览</button></div>
+      </form>
+      <div id="context-result" class="stack-sm" aria-live="polite"></div>
+    </div>
+  </details>`;
+}
+
+const sectionLabels = {
+  role: "职责", playbook: "作业方法", skills: "绑定技能", skill: "技能名", knowledge: "知识索引",
+  index: "索引条目", handwritten: "手写经验", charter: "编队公约", core: "核心经验", topic: "专题经验",
+};
+const exclusionLabels = {
+  budget: "字符预算不足", core_limit: "核心条数超限", topic_limit: "超过专题上限",
+  no_match: "专题未命中", retired: "已停用", empty: "无正文",
+};
+
+function contextPart(part) {
+  const label = [sectionLabels[part.tier || part.kind] || part.kind, part.position && `#${part.position}`,
+    part.status === "full" && part.lesson_id].filter(Boolean).join(" · ");
+  const status = { full: "完整进入", partial: "部分进入", omitted: "未进入" }[part.status];
+  const span = part.visible_chars ? ` · [${part.start}, ${part.end})` : "";
+  return `<li><div class="row-wrap">
+    <strong>${escapeHtml(label)}</strong>
+    ${badge(status, part.status === "full" ? "ok" : part.reason === "budget" ? "warn" : "")}
+    ${part.reason ? badge(exclusionLabels[part.reason] || part.reason) : ""}
+    <span class="hint">${escapeHtml(`${part.visible_chars}/${part.chars} 字符${span}`)}</span>
+  </div>${part.excerpt ? `<pre>${escapeHtml(part.excerpt)}${part.excerpt_shortened ? "…" : ""}</pre>` : ""}</li>`;
+}
+
+function contextResult(report) {
+  return `<p class="hint">上下文数据 ${escapeHtml(report.transport.context_bytes)} 字节。MCP 传输未验证。实际回执可能延迟返回，但不会补回超出字符预算的内容。</p>
+    <p class="hint">区间从 0 开始，不含右端点。片段已脱敏，最多显示 200 个字符。${report.charter ? "编队公约单独计数，不占成员预算。" : ""}</p>
+    ${report.charter ? `<div class="evidence"><ul>${contextPart(report.charter)}</ul></div>` : ""}
+    ${report.members.map((member, i) => `<details class="evidence"${i === 0 ? " open" : ""}>
+      <summary>${escapeHtml(member.name)} · ${scopeText(member.scope)}
+        ${badge(`${member.prompt_chars}/${report.char_budget} 字符`, member.budget_limited ? "warn" : "ok")}
+        ${member.budget_limited ? badge("受预算限制", "warn") : ""}
+        ${badge(`完整经验 ${member.lesson_ids.length} 条`)}</summary>
+      <ul>${member.sections.map(contextPart).join("")}</ul>
+    </details>`).join("")}`;
+}
+
+function bindContextPreview(item, kind) {
+  const form = byId("context-preview");
+  const result = byId("context-result");
+  const clear = () => { result.textContent = ""; };
+  form.addEventListener("input", clear);
+  submitForm(form, async (data) => {
+    clear();
+    const char_budget = Number(data.get("char_budget"));
+    const topic_limit = Number(data.get("topic_limit"));
+    if (![char_budget, topic_limit].every((n) => Number.isSafeInteger(n) && n >= 0)) {
+      throw new Error("请输入非负整数预算和专题上限。");
+    }
+    const report = await manage("context_preview", item, {
+      query: data.get("query") || "", tags: (data.get("tags") || "").split(/[,，]/).map((v) => v.trim()).filter(Boolean),
+      char_budget, topic_limit,
+    });
+    if (report.target_type !== kind || report.name !== item.name || report.scope !== item.scope) {
+      throw new Error("预览与所选定义不符，请刷新。");
+    }
+    result.innerHTML = contextResult(report);
+  }, "正在组装上下文预览…");
+}
+
 function renderBot(bot) {
   const backendNames = unique([...(snapshot.available_backends || []), bot.backend].filter(Boolean));
   const backendOptions = backendNames.map((name) => ({ value: name, label: BACKEND_LABELS[name] || name }));
@@ -945,6 +1024,7 @@ function renderBot(bot) {
       </div>
     </div>
 
+    ${editMode ? "" : contextPanel()}
     ${editMode ? editBody : viewBody}
 
     <div class="card"><div class="card-head"><h3>整理经验和审核新规则</h3><span class="card-sub">确认整理时会先备份原文件</span></div>
@@ -975,6 +1055,7 @@ function renderBot(bot) {
     </div>`;
 
   bindBackButton(true);
+  if (!editMode) bindContextPreview(bot, "role");
   const detailEl = byId("detail");
   function selectDocument(key) {
     if (!key) return;
@@ -1318,6 +1399,7 @@ function renderTeam(team) {
         </div>
       </div>
 
+      ${contextPanel()}
       <div class="stack-md">
         <div class="card"><div class="card-head"><h3>编队设置</h3><span class="card-sub">点「编辑编队」修改设置</span></div>
           <div class="card-body">
@@ -1384,6 +1466,7 @@ function renderTeam(team) {
       </div>`;
 
     bindBackButton(false);
+    bindContextPreview(team, "team");
     byId("toggle-edit").onclick = () => { editMode = true; renderTeam(team); };
     byId("quick-edit-team").onclick = () => { editMode = true; renderTeam(team); };
     bindDelete(team, "编队");

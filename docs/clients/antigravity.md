@@ -61,6 +61,10 @@
 
 在 Studio **总览** 点「检查专员健康」，展开查看编队成员、资料和两类入口。也可用 `agent-workshop role health --target antigravity --json`。工作区安装可加 `--plugin-dir .agents/plugins/agent-workshop`。检查结果和范围见[按需检查专员与编队](../architecture.md#按需检查专员与编队)。
 
+### 预览上下文
+
+在专员或编队详情展开「上下文预览」，按需填写提问和标签，再点「生成预览」。查看各成员的实际作用域、字符预算和完整进入的经验。技能名和资料索引只表示正文列出了引用。CLI 用法和计数规则见[上下文预览](../architecture.md#上下文预览)。
+
 ### 同步专员与编队快捷入口
 
 在 **总览** 同步时，默认在 Antigravity 插件的 `skills/` 和 `agents/` 生成快捷入口。工作区安装可在 CLI 指定 `--plugin-dir .agents/plugins/agent-workshop`。MCP 的 `role-*` 和 `team-*` Prompt 动态读取定义。更新定义或插件规则后重新同步入口。

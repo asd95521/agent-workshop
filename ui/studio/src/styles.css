@@ -788,6 +788,23 @@ textarea.code { font-size: 12.5px; line-height: 1.55; }
   font-size: 12.5px;
 }
 
+.context-panel > summary {
+  cursor: pointer;
+  padding: 12px 16px;
+  font-weight: 650;
+  color: var(--accent);
+}
+.context-panel[open] > summary { border-bottom: 1px solid var(--line-soft); }
+.context-panel .evidence li { display: grid; grid-template-columns: minmax(0, 1fr); }
+.context-panel .evidence pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font: 12px/1.6 var(--font-code);
+  color: var(--ink-2);
+}
+.context-panel .badge { max-width: 100%; white-space: normal; }
+
 .summary-toggle {
   cursor: pointer;
   font-weight: 600;

@@ -124,15 +124,6 @@ CLI 与 MCP 共用 [`route_session`](../src/agent_workshop/roles/session.py)。�
 2. 用户显式退出时调用 `deactivate`，普通句子中的“停止”不触发退出。当前对话再次推荐同一类型、名称和作用域的目标时返回 `suppressed=true`，不自动拉起。用户再次点名后用 `activate` 恢复。
 3. `include_context` 只用于 `route` 和 `status`。手动激活使用 `activate`，传入 `target_type` 和 `name`，省略 `include_context` 与 `auto_activate`。1.0.2 在服务端暂停自动激活。`role_session` 的 `route` 操作返回 `activated=false` 和空 `notice_banner`。`activate` 仅用于点名、确认或主动切换。路由禁止自动执行 `team_run` 或 `collab_start`。
 
-### 按需检查专员与编队
-
-在 Studio **总览** 点「检查专员健康」，或运行 `agent-workshop role health --json`。CLI 默认检查双端，支持 `--target codex|antigravity|all`、`--user-only`、`--plugin-dir` 和 `--codex-skills-dir`。Studio 使用 `studio_overview_action(operation="role_health", target="all")`，沿用服务端配置的目录，省略目标时只查 Antigravity。关闭 roles 模块时不可用。
-
-- 按作用域和名称检查清单、必要正文和经验格式。项目和用户同名时分别列出，标注覆盖关系。编队按项目优先解析成员，损坏的项目清单会阻止同名成员加载。可单独核对用户级定义。
-- 绑定技能只查已声明的合法名称及对应 `SKILL.md`。检查范围包括目标客户端技能目录、用户定义根下的 `skills/` 和当前项目的 `.agents/skills/`。未找到仅指已检查的目录。没有可核验的目录时标「未验证」。不跟随链接或扫描其他安装位置。
-- 资料按声明顺序编号。目录和索引分开检查。仅对已声明的普通索引文件尝试只读打开，不读正文。目录缺失时不探测其下的索引。按项报告越界、网络、链接、类型和权限问题。诊断不回显本机路径、异常原文或资料内容。
-- 双端入口复用同步器的命名、归属和摘要检查，分别报告缺失、手改、旧版无摘要和与当前定义不符。文件可用不能证明宿主已识别，宿主状态保持「未验证」。上下文另行预览，检查不会调用技能、启动会话、记录历史、写文件或触发同步。
-
 ### 双端快捷入口
 
 `agent-workshop role sync-shortcuts` 默认选择 `all`。Studio 应用内的 `studio_overview_action(operation="sync_shortcuts", target="all")` 显式选择双端，省略 `target` 时默认 `antigravity`。两者共用[同步器](../src/agent_workshop/mcp_server/studio.py)，在同一把锁内从可见定义生成入口，按用户或项目归属更新。双端结果按 `clients` 分列，默认位置缺少一端时可跳过该端（`skipped`），部分写入失败时检查 `partial_failure` 和各端错误。
@@ -143,6 +134,30 @@ CLI 与 MCP 共用 [`route_session`](../src/agent_workshop/roles/session.py)。�
 双端在覆盖和清理前都检查文件归属、入口名称和原始字节的 SHA-256。摘要仅用于发现变更。重复同步会保留内容相同的文件及其修改时间。旧版无摘要入口、手改文件和归属不明的文件均保留。需要重新生成时，先核对差异并备份，确认后将原文件移出入口目录，再同步。
 
 `written_files` 只统计实际写入。各端 `synced_roles` 和 `synced_teams` 包含内容一致的完整入口，Antigravity 必须同时具备两个文件。双端汇总按名称去重，判断某一端是否就绪请看 `clients`。Codex 和双端报告将有归属但缺少有效摘要的入口列入 `skipped_modified`，Antigravity 单端沿用 `skipped_unmanaged`。
+
+### 按需检查专员与编队
+
+在 Studio **总览** 点「检查专员健康」，或运行 `agent-workshop role health --json`。CLI 默认检查双端，支持 `--target codex|antigravity|all`、`--user-only`、`--plugin-dir` 和 `--codex-skills-dir`。Studio 使用 `studio_overview_action(operation="role_health", target="all")`，沿用服务端配置的目录，省略目标时只查 Antigravity。关闭 roles 模块时不可用。
+
+- 按作用域和名称检查清单、必要正文和经验格式。项目和用户同名时分别列出，标注覆盖关系。编队按项目优先解析成员，损坏的项目清单会阻止同名成员加载。可单独核对用户级定义。
+- 绑定技能只查已声明的合法名称及对应 `SKILL.md`。检查范围包括目标客户端技能目录、用户定义根下的 `skills/` 和当前项目的 `.agents/skills/`。未找到仅指已检查的目录。没有可核验的目录时标「未验证」。不跟随链接或扫描其他安装位置。
+- 资料按声明顺序编号。目录和索引分开检查。仅对已声明的普通索引文件尝试只读打开，不读正文。目录缺失时不探测其下的索引。按项报告越界、网络、链接、类型和权限问题。诊断不回显本机路径、异常原文或资料内容。
+- 双端入口复用同步器的命名、归属和摘要检查，分别报告缺失、手改、旧版无摘要和与当前定义不符。文件可用不能证明宿主已识别，宿主状态保持「未验证」。上下文另行预览，检查不会调用技能、启动会话、记录历史、写文件或触发同步。
+
+### 上下文预览
+
+在专员或编队详情展开「上下文预览」，填写可选提问、专题标签和预算，点「生成预览」。也可用 CLI 读取已保存的定义。下面示例假设存在用户级专员 `reader` 和编队 `review`。
+
+```sh
+agent-workshop role preview reader --scope user --query "检查单位" --tag units --char-budget 16000 --topic-limit 10 --json
+agent-workshop team preview review --scope user --user-only --json
+```
+
+Studio 沿用 `studio_role_manage` 和 `studio_team_manage`，操作为 `context_preview`，必须给出 `name` 和 `scope`。两端都支持 `query`、`tags`、`topic_limit`、`char_budget`。编队公约单独计数，成员按项目优先逐位解析，显示实际作用域。只查看用户级定义时加 `--user-only`。预览不会启动会话、读取手册、执行技能、派发任务或更新命中和路由历史。
+
+- 每位专员默认使用 16,000 个字符、最多 10 条专题经验。先放职责、作业方法、技能名与知识索引。经验预算优先保留完整核心条目，其次是手写内容，再是匹配的专题条目。核心或专题条目只有完整进入正文才报告编号。
+- `sections` 按实际组装结果记录完整、部分或未进入。区间 `[start, end)` 从零开始，按原始正文字符计算，不计入右端点。未进入项没有区间，按原因区分预算、条数上限、未命中、停用或空内容。片段在完整扫描后脱敏，最多显示 200 个字符。展示省略与预算裁切分开标记。
+- `transport.context_bytes` 仅计公约和成员上下文的格式化 JSON（UTF-8、两空格缩进）。完整激活回执还包含会话等字段。预览不会伪造会话，实际传输保持「未验证」。传输延迟不改变组装结果，无法补回预算已裁去的内容。
 
 ### 经验写入与回滚
 
