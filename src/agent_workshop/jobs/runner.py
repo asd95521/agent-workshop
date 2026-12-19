@@ -25,6 +25,7 @@ from agent_workshop.roles import (
 from . import JobsError
 from .git_branches import inspect_git_branches
 from .inbox import _checked_json, _insert_item, _state_root, notify_desktop
+from .pair_coverage import analyze_pairs
 from .registry import JobSpec, SourceSpec, _managed, load_job, require_clean_job_text
 
 
@@ -118,21 +119,25 @@ def _report_fields(
     job: JobSpec, owner_key: str, inspection: dict[str, Any], context: dict[str, Any],
     *, has_changes: bool, idempotency_key: str, extra_patterns: Sequence[str],
 ) -> dict[str, Any]:
-    pairs = inspection["pair_conflicts"]
-    collisions = [p for p in pairs if p["status"] in ("conflict", "no_common_ancestor")]
-    partners: dict[str, list[str]] = {}
-    for pair in collisions:
-        partners.setdefault(pair["left"], []).append(pair["right"])
-        partners.setdefault(pair["right"], []).append(pair["left"])
+    coverage, partners = analyze_pairs(inspection)
+    pair_summary = coverage.summary()
     branches = [
         _branch_report(b, partners.get(b["branch"], [])) for b in inspection["branches"]
     ]
-    conflicts = [b["branch"] for b in branches if b["merge_status"] != "clean"]
+    conflicts = [b["branch"] for b in branches if b["merge_status"] == "conflict"]
+    unrelated = [b["branch"] for b in branches if b["merge_status"] == "no_common_ancestor"]
     clean = [b["branch"] for b in branches if b["merge_status"] == "clean"]
-    skipped = sum(p["status"] == "skipped_budget" for p in pairs)
+    base_summary = f"{len(conflicts)} 个与基线冲突。"
+    if unrelated:
+        base_summary += f"{len(unrelated)} 个与基线无共同祖先。"
     blocked = sum(len(b["blocked_files"]) for b in branches)
     locations = sum(len(b["diff_check_locations"]) for b in branches)
-    if conflicts or collisions or blocked or locations:
+    # Preserve the original severity even for contradictory or legacy conflict rows.
+    pair_alert = coverage.conflict or any(
+        isinstance(row, dict) and row.get("status") in ("conflict", "no_common_ancestor")
+        for row in inspection.get("pair_conflicts") or ()
+    )
+    if len(clean) != len(branches) or pair_alert or blocked or locations:
         severity = "action_required"
     else:
         severity = "attention" if has_changes else "clean"
@@ -142,20 +147,22 @@ def _report_fields(
         "idempotency_key": idempotency_key,
         "recalled_lesson_ids": context["recalled_lesson_ids"],
         "knowledge_sources": context["knowledge_sources"],
-        "uncertainties": [f"受检查次数限制，跳过了 {skipped} 组分支。"] if skipped else [],
+        "pair_coverage": asdict(coverage),
+        "uncertainties": [*inspection.get("uncertainties", ()), *coverage.uncertainties()],
     }
     _checked_json(report, "job report", extra_patterns)
     summary = (
         f"基线 {inspection['base_branch']}，检查 {len(branches)} 个分支，"
-        f"{len(conflicts)} 个无法直接合入，{len(collisions)} 组配对冲突，"
+        f"{base_summary}{pair_summary}"
         f"{len(inspection['deleted_branches'])} 个分支已删除。"
         f"发现 {blocked} 个受限文件，diff --check 报告 {locations} 处问题。"
     )
     pair_note = f"配对检查未通过的分支有 {'、'.join(partners)}。" if partners else ""
     prompt = (
         f"请与 {job.assignee.name} 复核任务 {job.job_id} 的静态报告。"
-        f"与基线冲突或无共同祖先的分支为 {'、'.join(conflicts) or '无'}。"
-        f"与基线无冲突的分支为 {'、'.join(clean) or '无'}。{pair_note}"
+        f"与基线冲突的分支为 {'、'.join(conflicts) or '无'}。"
+        f"与基线无共同祖先的分支为 {'、'.join(unrelated) or '无'}。"
+        f"与基线无冲突的分支为 {'、'.join(clean) or '无'}。{pair_summary}{pair_note}"
         "请结合配对检查和经验说明依据与不确定项。未经人工批准，请保持 isolate-only。"
     )
     fields = {

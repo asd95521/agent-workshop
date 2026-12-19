@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from itertools import combinations
 from pathlib import Path
 from unittest.mock import patch
 
@@ -22,6 +23,7 @@ from agent_workshop.jobs import (
     run_job,
     update_job,
 )
+from agent_workshop.jobs.pair_coverage import analyze_pairs
 from agent_workshop.roles import (
     RolesError,
     create_role,
@@ -352,9 +354,159 @@ class JobsRunnerAndInboxTests(unittest.TestCase):
                 self.assertEqual(self.cursors(), [])
                 self.assertEqual(_snapshot(self.inbox), before)
 
+    def test_pair_coverage_in_summary_prompt_and_uncertainties(self) -> None:
+        for size, base_bad, checked, collisions, budget in (
+            (0, 0, 0, 0, 0), (1, 0, 0, 0, 0),
+            (5, 5, 0, 0, 0), (5, 4, 0, 0, 0),
+            (5, 0, 4, 0, 6), (5, 1, 4, 1, 2), (5, 0, 10, 0, 0),
+        ):
+            with self.subTest(size=size, base=base_bad, checked=checked):
+                source = self.source(previous_cursor=None)
+                branches = source["branches"] = [
+                    source["branches"][0] | {
+                        "branch": f"topic-{i}", "merge_status": "conflict" if i < base_bad else "clean",
+                    } for i in range(size)
+                ]
+                source["deleted_branches"] = ["deleted"]
+                source["uncertainties"] = ["Existing uncertainty"]
+                planned = size * (size - 1) // 2
+                skipped = planned - checked - budget
+                statuses = (
+                    ["skipped_base_conflict"] * skipped + ["conflict"] * collisions
+                    + ["clean"] * (checked - collisions) + ["skipped_budget"] * budget
+                )
+                source["pair_conflicts"] = [
+                    {"left": a["branch"], "right": b["branch"], "status": status}
+                    for (a, b), status in zip(combinations(branches, 2), statuses, strict=True)
+                ]
+                with patch.dict(SOURCE_RUNNERS, {"git-branches": lambda **kw: source}):
+                    result = run_job("watch", dry_run=True, **self.options)
+                report = result["report"]
+                self.assertEqual(report["pair_coverage"], {
+                    "planned": planned, "checked": checked, "conflict": collisions,
+                    "clean": checked - collisions, "skipped_base_conflict": skipped,
+                    "skipped_budget": budget, "unknown": 0, "invalid_rows": 0,
+                })
+                self.assertIn("Existing uncertainty", report["uncertainties"])
+                self.assertEqual(result["severity"], "action_required" if base_bad else "attention")
+                self.assertIn(f"{base_bad} 个与基线冲突", result["summary"])
+                for text in (result["summary"], result["conversation_prompt"]):
+                    self.assertIn(
+                        f"配对检查 {checked}/{planned}" if planned else "无需配对", text,
+                    )
+                    if planned and not checked:
+                        self.assertIn("尚未判定", text)
+                        self.assertNotIn("0 组配对冲突", text)
+                    if collisions:
+                        self.assertIn("1/4 组冲突", text)
+                    if budget and not collisions:
+                        self.assertIn("已查 4 组无冲突", text)
+                    self.assertEqual("未发现配对冲突" in text, planned == checked > 0)
+                    for n, reason in ((skipped, "基线问题"), (budget, "检查次数限制")):
+                        if n:
+                            note = f"{n} 组因{reason}跳过。"
+                            self.assertIn(note, text)
+                            self.assertIn(note, report["uncertainties"])
+                self.assertEqual(report["pair_conflicts"], source["pair_conflicts"])
+        self.assertFalse(self.state.exists())
+
+    def test_unrelated_base_is_not_a_pair_collision(self) -> None:
+        source = self.source(previous_cursor=None)
+        source["branches"].append(source["branches"][0] | {
+            "branch": "orphan", "merge_status": "no_common_ancestor",
+        })
+        source["pair_conflicts"] = [
+            {"left": "topic", "right": "orphan", "status": "skipped_base_conflict"},
+        ]
+        with patch.dict(SOURCE_RUNNERS, {"git-branches": lambda **kw: source}):
+            result = run_job("watch", dry_run=True, **self.options)
+        self.assertEqual(result["severity"], "action_required")
+        self.assertIn("1 个与基线无共同祖先", result["summary"])
+        self.assertIn("0 个与基线冲突", result["summary"])
+        self.assertIn("0/1", result["summary"])
+        self.assertEqual(result["report"]["pair_coverage"]["conflict"], 0)
+        self.assertEqual(result["report"]["branches"][0]["findings"], [])
+
+    def test_legacy_pair_view_preserves_original_review_and_index(self) -> None:
+        summary = "基线 main，检查 3 个分支，2 个无法直接合入，0 组配对冲突，0 个分支已删除。"
+        branch = self.source(previous_cursor=None)["branches"][0]
+        raw = {
+            "base_branch": "main", "branches": [branch | {"branch": n} for n in "abc"],
+            "pair_conflicts": [
+                {"left": a, "right": b, "status": "skipped_base_conflict"}
+                for a, b in combinations("abc", 2)
+            ],
+            "uncertainties": ["Check evidence"],
+        }
+        item = self.make_item(report=raw, summary=summary + "\nManual review")
+        before = _snapshot(self.inbox)
+        options = {"state_dir": self.state}
+        (row,) = list_inbox_items(**options)["items"]
+        self.assertIn("旧版配对摘要待核对", row["summary"])
+        self.assertNotIn("0 组配对冲突", row["summary"])
+        self.assertNotIn("report", row)
+        with self.assertRaises(JobsError):
+            list_inbox_items(**options, extra_patterns=["旧版配对摘要待核对"])
+        view = get_inbox_item(item["item_id"], **options)
+        self.assertEqual(view["original_summary"], item["summary"])
+        self.assertIn("0/3", view["summary"])
+        self.assertIn("尚未判定", view["conversation_prompt"])
+        self.assertEqual(view["report"]["pair_coverage"]["skipped_base_conflict"], 3)
+        self.assertIn("Check evidence", view["report"]["uncertainties"])
+        with self.assertRaises(JobsError):
+            get_inbox_item(item["item_id"], extra_patterns=["按历史明细复核"], **options)
+        self.assertEqual(_snapshot(self.inbox), before)
+        marked = mark_inbox_item(item["item_id"], status="read", **options)
+        self.assertEqual(marked["summary"], view["summary"])
+        path = self.inbox / "items" / (item["item_id"] + ".json")
+        saved = json.loads(path.read_bytes())
+        self.assertEqual(saved["summary"], item["summary"])
+        self.assertEqual(saved["report"], raw)
+        self.assertNotIn("original_summary", saved)
+
+    def test_pair_rows_are_unordered_distinct_and_unknown_when_evidence_is_missing(self) -> None:
+        branch = self.source(previous_cursor=None)["branches"][0]
+        report = {
+            "base_branch": "main", "branches": [branch | {"branch": n} for n in "abcd"],
+            "pair_conflicts": [
+                {"left": "b", "right": "a", "status": "conflict"},
+                {"left": "a", "right": "b", "status": "conflict"},
+                {"left": "b", "right": "c", "status": "clean"},
+                {"left": "c", "right": "b", "status": "conflict"},
+                {"left": "b", "right": "c", "status": "clean"},
+                {"left": "c", "right": "d", "status": "no_common_ancestor"},
+                {"left": "d", "right": "a", "status": None},
+                {"left": "a", "right": "a", "status": "clean"},
+                {"left": "a", "right": "foreign", "status": "conflict"},
+                None, {"left": [], "right": "b"},
+            ],
+        }
+        coverage, partners = analyze_pairs(report)
+        self.assertEqual(coverage.planned, 6)
+        self.assertEqual(coverage.checked, 1)
+        self.assertEqual(coverage.conflict, 1)
+        self.assertEqual(coverage.unknown, 5)
+        self.assertEqual(coverage.invalid_rows, 4)
+        self.assertEqual(partners, {"a": ["b"], "b": ["a"]})
+        missing = self.make_item(report={"branches": report["branches"]})
+        derived = get_inbox_item(missing["item_id"], state_dir=self.state)
+        self.assertEqual(derived["report"]["pair_coverage"]["unknown"], 6)
+        self.assertIn("5 组配对结果未知", coverage.summary())
+        for changes, expected in (
+            ({"pair_conflicts": None}, 6), ({"pair_conflicts": []}, 6),
+            ({"pair_conflicts": [], "pair_coverage": {"planned": 6, "checked": 6}}, 6),
+            ({"branches": None}, None), ({"branches": [{}]}, None),
+        ):
+            bad = self.make_item(report=report | changes)
+            view = get_inbox_item(bad["item_id"], state_dir=self.state)
+            self.assertEqual(view["report"]["pair_coverage"]["unknown"], expected)
+            self.assertIn("未知", view["summary"])
+            self.assertNotIn("未发现配对冲突", view["summary"])
+
     def test_severity_distinguishes_pair_outcomes_and_skipped_checks(self) -> None:
         for status, expected in (
-            ("conflict", "action_required"), ("skipped_budget", "attention"),
+            ("conflict", "action_required"), ("no_common_ancestor", "action_required"),
+            ("skipped_budget", "attention"),
             ("clean", "attention"),
         ):
             report = self.source(previous_cursor=None)
@@ -366,7 +518,8 @@ class JobsRunnerAndInboxTests(unittest.TestCase):
                 result = run_job("watch", dry_run=True, **self.options)
                 self.assertEqual(result["severity"], expected)
                 checked = result["report"]
-                self.assertEqual(bool(checked["uncertainties"]), status == "skipped_budget")
+                self.assertEqual(bool(checked["uncertainties"]),
+                                 status in ("skipped_budget", "no_common_ancestor"))
                 self.assertEqual(bool(checked["branches"][0]["findings"]), status == "conflict")
         for field in ("diff_check_locations", "blocked_files"):
             report = self.source(previous_cursor=None)

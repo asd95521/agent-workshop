@@ -1022,9 +1022,11 @@ const report = {base_branch:"main", base_oid:base, repo:".", assignee_context:jo
     {branch:"feat/one", head_oid:head, merge_status:"clean", changed_files:["src/<draft>.py"]},
     {branch:"feat/bad", head_oid:"c".repeat(40), merge_status:"conflict",
      conflict_paths:["src/conflict.py"], uncertainties:["missing test"]},
-  ], pair_conflicts:[{left:"feat/one", right:"feat/bad", status:"conflict",
-                      conflict_paths:["pair.txt"]}]};
-const item = {...meta, report, review_stage:"reviewed", conversation_prompt:"<untrusted>",
+  ], pair_conflicts:[{left:"feat/one", right:"feat/bad", status:"skipped_base_conflict",
+                      conflict_paths:[]}]};
+report.pair_coverage = {planned:1, checked:0, clean:0, conflict:0,
+  skipped_base_conflict:1, skipped_budget:0, unknown:0, invalid_rows:0};
+const item = {...meta, report, summary:"配对检查 0/1，尚未判定。", review_stage:"reviewed", conversation_prompt:"<untrusted>",
   branch_reviews:[{branch:"feat/one", opinion:"review <img>", reason:"missing guard",
                    cited_lesson_ids:["L001"], uncertainties:["check again"]}]};
 const info = {...minimal, modules:{roles:true, jobs:true},
@@ -1049,7 +1051,7 @@ reply = args => {
   if (args.operation === "load") return currentJob;
   if (args.operation === "sync_antigravity")
     return {display_name:"Synced name", sidecar_path:"daily/sidecar.json", dashboard_url:"sidecar://dashboard"};
-  if (args.operation === "run_now") return {...meta, report, inbox_item_id:meta.item_id};
+  if (args.operation === "run_now") return {...meta, report, summary:item.summary, inbox_item_id:meta.item_id};
   if (args.operation === "merge_preview")
     return {can_merge:previewOk, merged:false, base_oid:base, branches:["feat/one"],
             target_oid:"d".repeat(40), repo_identity:repoIdentity};
@@ -1074,6 +1076,7 @@ for (const text of ["Synced name", "daily/sidecar.json", "sidecar://dashboard"])
 await byId("run-now").onclick();
 assert.ok(calls.some(c => c.arguments.operation === "run_now"));
 assert.ok(byId("job-report").innerHTML.includes("src/conflict.py"));
+assert.match(byId("job-report").innerHTML, /配对检查 0\/1/);
 const result = byId("merge-controls");
 assert.ok(result.innerHTML.includes('value="feat/one"'));
 assert.ok(!result.innerHTML.includes('value="feat/bad"'));
@@ -1133,7 +1136,7 @@ assert.equal(calls.at(-1).arguments.scope, "user");
 await selectRow();
 assert.deepEqual(calls.at(-1), {name:"studio_inbox_manage",
   arguments:{...userRoots, operation:"show", item_id:meta.item_id}});
-for (const text of ["src/&lt;draft&gt;.py", "src/conflict.py", "pair.txt", "review &lt;img&gt;",
+for (const text of ["src/&lt;draft&gt;.py", "src/conflict.py", "基线问题，未检查", "review &lt;img&gt;",
                     "missing guard", "L001", "check again", "missing test", "clean", "conflict"])
   assert.ok(byId("detail").innerHTML.includes(text), text);
 assert.ok(!byId("detail").innerHTML.includes("<img>"));
@@ -1144,6 +1147,24 @@ for (const text of [meta.item_id, "reviewer", "isolate-only"])
   assert.ok(copied.includes(text), text);
 assert.ok(!copied.includes("<untrusted>"));
 assert.ok(!copied.includes("feat/one"));
+assert.match(copied, /配对检查 0\/1.*尚未判定.*1 组因基线问题跳过/);
+const pairHit = {...report, pair_conflicts:[
+  {left:"one", right:"other", status:"conflict", conflict_paths:["pair.txt"]}]};
+assert.match(renderReport({...item, report:pairHit}), /one × other · 冲突 pair.txt/);
+const legacy = {...item, original_summary:"old <review>"};
+assert.match(renderReport(legacy), /原始摘要与复核备注.*[\s\S]*old &lt;review&gt;/);
+for (const invalid of [null, {checked:-1}, {checked:1}, {planned:10}, {checked:"1"},
+                       {invalid_rows:1.5}, {unknown: "copy <unsafe>"}, {clean:NaN}]) {
+  const invalidReport = {...report, pair_coverage:invalid && {...report.pair_coverage, ...invalid}};
+  renderInboxItem({...item, report:invalidReport}, "", 0);
+  await byId("copy-continuation").onclick();
+  assert.match(copied, /覆盖未知/);
+  assert.doesNotMatch(copied, /未发现|0\/1|<unsafe>|<untrusted>|feat\/one/);
+}
+const mixed = {...report, branches:Array.from("abcde", branch => ({branch})), pair_coverage:{
+  planned:10,checked:4,clean:3,conflict:1,skipped_base_conflict:4,skipped_budget:2,unknown:0,invalid_rows:0}};
+assert.match(pairCoverageText(mixed), /4\/10.*3 组无冲突.*1 组冲突.*4 组因基线问题.*2 组因检查次数限制/);
+renderInboxItem(item, "", 0);
 await byId("mark-read").onclick();
 assert.deepEqual(calls.find(c => c.arguments.operation === "mark"), {name:"studio_inbox_manage",
   arguments:{...userRoots, operation:"mark", item_id:meta.item_id, status:"read"}});

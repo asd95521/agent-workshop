@@ -326,6 +326,8 @@ class MCPStdioE2ETests(unittest.TestCase):
                 })
                 run = tool("job_run", job)
                 report = run["report"]
+                self.assertEqual(report["pair_coverage"]["planned"], 0)
+                self.assertIn("无需配对", run["summary"])
                 self.assertEqual(report["base_oid"], base)
                 tips = {b["branch"]: b["head_oid"] for b in report["branches"]}
                 self.assertEqual(tips, {"feature": head})

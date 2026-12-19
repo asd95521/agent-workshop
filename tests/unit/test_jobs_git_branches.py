@@ -11,6 +11,7 @@ from unittest.mock import patch
 from agent_workshop.core.locking import FileLock
 from agent_workshop.jobs import JobsError, inspect_git_branches, merge_selected_branches
 from agent_workshop.jobs import git_branches as branches
+from agent_workshop.jobs.pair_coverage import analyze_pairs
 
 
 def _git(cwd: Path, *args: str, author: str = "Seed Bot", email: str = "seed") -> str:
@@ -258,6 +259,9 @@ class GitBranchesTests(unittest.TestCase):
             "left": "orphan", "right": "peer", "status": "skipped_base_conflict",
             "conflict_paths": [],
         }])
+        coverage, partners = analyze_pairs(report)
+        self.assertEqual((coverage.checked, coverage.skipped_base_conflict), (0, 1))
+        self.assertEqual((coverage.skipped_budget, partners), (0, {}))
         store = branches._IsolatedBareStore(self.seed, {})
         with patch.object(branches.subprocess, "run") as run:
             run.return_value = subprocess.CompletedProcess([], 1, self.initial + "\0\0")

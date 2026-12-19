@@ -156,6 +156,8 @@ CLI 与 MCP 共用 [`route_session`](../src/agent_workshop/roles/session.py)。�
 
 `agent-workshop job run`、`job_run` 与 Studio 的 `run_now` 经 `SOURCE_RUNNERS` 调用 `git-branches`。默认 `isolate-only`。临时裸仓只读借用源仓对象库，远端拉取、`merge-tree` 和分支配对预演均在隔离仓中完成，不更新源仓 worktree、索引或跟踪分支。运行器加载已绑定专员或编队的最新上下文，需启用 `roles`。有变更时，按配置投递报告后再推进游标。`--dry-run` 不投递、不推进游标。[运行器](../src/agent_workshop/jobs/runner.py) · [隔离 Git 操作](../src/agent_workshop/jobs/git_branches.py)
 
+[配对覆盖统计](../src/agent_workshop/jobs/pair_coverage.py)以本轮入选分支为范围。每个无序分支对只计一次，`report.pair_coverage.checked` 等于 `clean + conflict`。`planned` 等于已查、基线问题跳过、次数限制跳过和未知组数之和。基线无共同祖先保留独立原因。旧报告读取时按明细重算，冲突记录相互矛盾或缺失时标为未知，缺少分支范围时计划数为 `null`。原摘要和复核备注保留在展示副本的 `original_summary` 中，历史文件不迁移。Studio 复制续接指令仅使用固定模板、校验后的标识和计数。配对结果不替代整批合并预演。
+
 `studio_open` 和 `studio_snapshot` 返回 `jobs`、`inbox_summary` 和最近 20 条 `inbox_items` 元数据。每次刷新只读取一遍收件箱，同一把锁内对所有可见记录计数，列表只取其中前 20 条。MCP 和 Studio 按 `owner_key` 限制收件箱访问，只允许用户级和当前项目的条目。Studio 在 `user_only=true` 时只查询用户级数据，关闭模块时返回空列表和零计数。`inbox list/show/mark/append-review` 对应 `inbox_manage` 的 `action` 与 `studio_inbox_manage` 的 `operation`。`list` 先过滤再分页，`show` 按需读取完整报告。`<state_dir>/inbox/items/` 内的条目是数据源，`index.json` 可重建。`append_review` 用 `item_id`、`run_id` 和 `expected_branch_oids` 核对评审对象，追加 `branch_reviews`，保留阅读状态。远端内容按不可信数据处理，报告分别展示静态发现、专员意见、引用经验和不确定项。[收件箱](../src/agent_workshop/jobs/inbox.py)
 
 `job_manage` 和 `studio_job_manage` 提供独立的 `merge_preview` 与 `merge_apply`。两者均要求完整的 `expected_base_oid` 和非空 `branch_oids`。Studio 只提供已选 `clean` 分支的合入预览，改变选择即撤销预览。实际合并须获得人工确认并传入 `confirm_merge=true`。Studio 还会将预览返回的 `repo_identity` 作为 `expected_repo_identity` 传回，目标仓库不符时拒绝合并。后端加仓库锁，复查干净基线和所有选定版本，按序预演整批合并，再一次快进本地分支。CLI 对应 `job merge` 的 `--dry-run` 与 `--apply-merge --confirm-merge`。不自动推送。

@@ -19,6 +19,7 @@ from agent_workshop.core.locking import FileLock, FileLockError, atomic_write_te
 from agent_workshop.roles import is_valid_definition_name
 
 from . import JobsError
+from .pair_coverage import report_view
 from .registry import _managed, require_clean_job_text
 
 _LOG = logging.getLogger(__name__)
@@ -181,6 +182,14 @@ def _load_index_unlocked(
     if extra_patterns and selected:
         _index_text(selected, extra_patterns)
     text = _index_text(rows, ())
+    # Rewrite only the returned metadata, after serializing the untouched index.
+    for row in selected:
+        if "组配对冲突" in row["summary"]:
+            row["summary"] = re.sub(
+                r"(?<=，)\d+ 组配对冲突(?=，)", "旧版配对摘要待核对，请查看详情",
+                row["summary"], count=1,
+            )
+            _index_text([row], extra_patterns)
     # Comparing canonical bytes also catches valid but stale JSON and invalid UTF-8.
     if not path.exists() or path.read_bytes() != text.encode("utf-8"):
         atomic_write_text(path, text)
@@ -194,12 +203,15 @@ def _save_item_unlocked(
     if new_body is not None and path.exists():
         raise JobsError("Inbox item already exists.")
     body = new_body or _item_text(item, extra_patterns)
+    view = report_view(item) if new_body is None else item
+    if view is not item:
+        _checked_json(view, "inbox report view", extra_patterns)
     index = _managed(root, root / "inbox" / "index.json")
     rows = _rebuild_index_unlocked(root, item)
     metadata = _index_text(rows, ())
     atomic_write_text(path, body)
     atomic_write_text(index, metadata)
-    return item
+    return view
 
 
 def _insert_item(
@@ -302,8 +314,11 @@ def get_inbox_item(
     root = _state_root(state_dir)
     with _locked_inbox(root):
         item = _read_item_unlocked(root, item_id)
-        _checked_json(item, "inbox item", extra_patterns)
-        return item
+    _checked_json(item, "inbox item", extra_patterns)
+    view = report_view(item)
+    if view is not item:
+        _checked_json(view, "inbox report view", extra_patterns)
+    return view
 
 
 def mark_inbox_item(

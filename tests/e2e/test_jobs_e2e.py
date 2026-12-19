@@ -117,6 +117,10 @@ class JobsE2ETests(unittest.TestCase):
         self.assertEqual(branches["alice/clean"]["conflict_paths"], [])
         self.assertEqual(branches["bob/conflict"]["merge_status"], "conflict")
         self.assertEqual(branches["bob/conflict"]["conflict_paths"], ["shared.txt"])
+        self.assertEqual(report["pair_coverage"]["skipped_base_conflict"], 1)
+        self.assertIn("配对检查 0/1", run["summary"])
+        self.assertIn("1 组因基线问题跳过。", report["uncertainties"])
+        self.assertIn("尚未判定", item["conversation_prompt"])
         return item
 
     def _sync_and_check_sidecar(self) -> None:
