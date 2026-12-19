@@ -136,7 +136,8 @@ CLI 与 MCP 共用 [`route_session`](../src/agent_workshop/roles/session.py)。�
 - **直接记录** 要求用户明确纠错，且目标专员、适用前提 `trigger`、正确做法 `rule` 和用户给出的原因 `reason` 都明确。用 `role_learn(action="record", ...)` 写入，重试复用 `idempotency_key`。成功后在回复末尾显示 `notice`，收到撤销口令时用原 `role_name` 和 `lesson_id` 调用 `undo`。禁止补造原因。
 - **候选审批** 适用于缺少原因、模糊线索或返工等摩擦。`role_evolve` 的 `propose` 要求 `trigger`、`mistake`、`rule`、`evidence`，扫描后写入 `candidates/`。人工逐条批准后用 `role promote` 晋升至 `LESSONS.md` 或 `PLAYBOOK.md`，否决用 `role discard`。旧版 `role distill` 统计受 `max_lessons`（默认 30）和行数阈值约束，含 v1 块时禁止用它重写。[进化实现](../src/agent_workshop/roles/evolution.py)
 - **整理与回滚** 通过 `role_learn` 提供。`consolidate_preview` 按适用范围与前提分组，合并相同口径，保留冲突组，单列未命中候选。确认后将 `source_hash` 和 `plan_hash` 分别作为 `expected_source_hash` 和 `expected_plan_hash` 传给 `consolidate_apply`。服务在锁内核对双哈希、保存快照后原子写入。冲突时重新预览。`rollback` 可指定 `snapshot_id`，默认恢复最近快照。如有后续修改，需重新确认覆盖并传入 `expected_current_hash` 和 `confirm_overwrite=true`。[经验实现](../src/agent_workshop/roles/lessons.py) · [CLI 参数](../src/agent_workshop/roles/cli_cmd.py)
-- **Studio** 的整理和回滚由 `studio_role_manage` 按选中的定义作用域派发，回滚操作名为 `rollback_lessons`。手工改动 `LESSONS.md` 时，前端在更新前重新加载并比较原文，冲突时保留草稿。此检查与 `update` 是两个请求，无法原子覆盖两者之间的并发写入。仅用户模式的所有请求都带 `user_only=true` 和 `project_root=null`，避免自动探测当前项目。
+- **Studio** 的整理和回滚由 `studio_role_manage` 按选中的定义作用域派发，回滚操作名为 `rollback_lessons`。仅用户模式的所有请求都带 `user_only=true` 和 `project_root=null`，避免自动探测当前项目。
+- **经验正文编辑** 使用原始 UTF-8 字节的 SHA-256。读取正文与生成 `lessons_hash` 共用同一份文件内容，显示文本会归一换行。修改经验时，调用方按原根目录、作用域和名称把打开时的指纹作为 `expected_lessons_hash` 传给 `update` 或 Python 的 `update_role`。服务在定义锁内用写前备份的字节核对，版本不符时整次更新均不写入，Studio 返回 `lessons_conflict`。只改其他字段时省略正文和指纹。未带指纹的旧请求只能回传未变的正文。此保护协调使用同一定义锁的写入，外部编辑器仍可能在核验后改写文件。
 
 | 编队 | 执行过程与产物 |
 | --- | --- |

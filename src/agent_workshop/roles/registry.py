@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -20,7 +21,7 @@ from agent_workshop.core.locking import FileLock, atomic_write_text
 from agent_workshop.core.paths import (
     PathSecurityError, _normalize_windows_extended_prefix, ensure_within_root, normalize_rel_path,
 )
-from agent_workshop.roles import RolesError
+from agent_workshop.roles import LessonConflictError, RolesError
 
 _NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _TEAM_SANDBOXES = {"panel": "read-only", "race": "workspace-write", "squad": "workspace-write"}
@@ -68,6 +69,7 @@ class RoleSpec:
     knowledge: tuple[KnowledgeSourceSpec, ...] = ()
     core_lessons_limit: int = 20
     activation: ActivationSpec = field(default_factory=ActivationSpec)
+    lessons_hash: str | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         _positive_int(self.core_lessons_limit, "core_lessons_limit")
@@ -532,6 +534,7 @@ def _role_dict(role: RoleSpec) -> dict[str, Any]:
     return {
         **_role_index(role), **_role_settings(role), "candidates_dir": str(role.candidates_dir),
         "role_md": role.role_md, "playbook_md": role.playbook_md, "lessons_md": role.lessons_md,
+        "lessons_hash": role.lessons_hash,
     }
 
 
@@ -577,14 +580,19 @@ def _role_with_documents(role: RoleSpec, edits: dict[str, str]) -> RoleSpec:
 
     def document(filename: str) -> str:
         target = _managed_path(path, path / filename)
-        return edits[filename] if filename in edits else _read_text(target)
+        if filename in edits:
+            return edits[filename]
+        return _read_text(target, preserve_newlines=filename == "LESSONS.md")
 
+    # One snapshot for both the editor and the raw-byte revision (including BOM/CRLF).
+    lessons = document("LESSONS.md")
     return replace(
         role,
         candidates_dir=_managed_path(path, role.candidates_dir),
         role_md=document("ROLE.md"),
         playbook_md=document("PLAYBOOK.md"),
-        lessons_md=document("LESSONS.md"),
+        lessons_md=lessons.replace("\r\n", "\n").replace("\r", "\n"),
+        lessons_hash=hashlib.sha256(lessons.encode("utf-8")).hexdigest(),
     )
 
 
@@ -859,17 +867,23 @@ def _toml_text(data: dict[str, Any], section: str = "", *, array_item: bool = Fa
     return "".join(lines)
 
 
-def _write_files(root: Path, files: dict[str, str], subdir: str | None = None) -> None:
+def _write_files(
+    root: Path, files: dict[str, str], subdir: str | None = None, *,
+    expected_lessons_hash: str | None = None,
+) -> None:
     directory = _managed_path(root, root / subdir) if subdir is not None else None
     # Running squad actions publish under this lock, independently of definition edits.
     lock: FileLock | nullcontext = nullcontext()
     if subdir == "state" and directory is not None and directory.is_dir():
         lock = FileLock(_managed_path(root, directory / ".state.lock"))
     with lock:
-        _replace_files(root, files, directory)
+        _replace_files(root, files, directory, expected_lessons_hash=expected_lessons_hash)
 
 
-def _replace_files(root: Path, files: dict[str, str], directory: Path | None) -> None:
+def _replace_files(
+    root: Path, files: dict[str, str], directory: Path | None, *,
+    expected_lessons_hash: str | None = None,
+) -> None:
     targets = {name: _managed_path(root, root / name) for name in files}
     destinations = set(targets.values())
     previous: dict[str, bytes | None] = {}
@@ -885,8 +899,14 @@ def _replace_files(root: Path, files: dict[str, str], directory: Path | None) ->
     if "LESSONS.md" in previous:
         from agent_workshop.roles.lessons import parse_lessons_document
 
+        # Compare the same locked bytes used for rollback, before replacing any file.
+        original = previous["LESSONS.md"]
+        if expected_lessons_hash is not None and (
+            original is None or hashlib.sha256(original).hexdigest() != expected_lessons_hash
+        ):
+            raise LessonConflictError("LESSONS.md has changed. Reload and merge the draft.")
         # Validate both sides under the definition lock, including forced replacement.
-        if original := previous["LESSONS.md"]:
+        if original:
             try:
                 parse_lessons_document(original.decode("utf-8"))
             except UnicodeError as exc:
@@ -1121,10 +1141,24 @@ def update_role(
     core_lessons_limit: int = _UNSET,
     activation: ActivationSpec | dict[str, Any] | None = _UNSET,
     extra_patterns: Sequence[str] = (),
+    expected_lessons_hash: str | None = None,
 ) -> dict[str, Any]:
+    """Replace an edited lessons document only against its original on-disk revision."""
+    if expected_lessons_hash is not None:
+        if lessons_md is None:
+            raise RolesError("expected_lessons_hash requires lessons_md.")
+        if (not isinstance(expected_lessons_hash, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", expected_lessons_hash)):
+            raise RolesError("Invalid expected_lessons_hash.")
     scope, path, manifest = _locate_definition("role", name, project_root, user_root, scope)
     with _definition_lock(path):
         _creation_path("role", name, scope, project_root, user_root)
+        if lessons_md is not None and expected_lessons_hash is None:
+            # Older clients can echo the displayed text, but cannot replace a newer file.
+            current = _read_text(_managed_path(path, path / "LESSONS.md"))
+            if lessons_md.replace("\r\n", "\n").replace("\r", "\n") != current:
+                raise RolesError("Editing LESSONS.md requires expected_lessons_hash. Reload Studio.")
+            lessons_md = None
         data = _parse_toml(_read_text(_managed_path(path, manifest)), manifest)
         files = _role_edits(
             data, scope=scope, description=description, default_sandbox=default_sandbox,
@@ -1142,7 +1176,8 @@ def update_role(
             "PLAYBOOK.md": role.playbook_md,
             "LESSONS.md": role.lessons_md,
         }, extra_patterns, data)
-        _write_files(path, files)
+        check_role_content(role.lessons_hash, extra_patterns)
+        _write_files(path, files, expected_lessons_hash=expected_lessons_hash)
         return _role_dict(role)
 
 

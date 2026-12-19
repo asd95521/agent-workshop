@@ -565,6 +565,7 @@ class StudioAppTests(unittest.TestCase):
         for marker in (
             "user_only", "skills", "knowledge", "index_file", "core_lessons_limit",
             "LESSONS.md 保存冲突", "预览整理结果", "回滚上次整理", "回滚冲突",
+            "expected_lessons_hash", "lessons_conflict", "accept-lesson-merge",
             "consolidate_preview", "consolidate_apply", "rollback_lessons",
             "before_count", "after_count", "keep_ids", "retire_ids", "merge_candidates",
             "conflict_groups", "stale_candidates", "expected_source_hash", "expected_plan_hash",
@@ -886,7 +887,8 @@ assert.equal(byId("toast").textContent, "");
 calls.length = 0;
 acceptSnapshot(info, false);
 await refresh(roots, true);
-const bot = {name:"test", scope:"user", lessons_md:"original\n", role_md:"", playbook_md:"",
+const bot = {name:"test", scope:"user", lessons_md:"original\n", lessons_hash:"a".repeat(64),
+             role_md:"", playbook_md:"",
              activation:{mode:"explicit", when:"", workspaces:[], file_globs:[], priority:0},
              allow_paths:[], skills:[], knowledge:[], core_lessons_limit:20, max_lessons:30,
              backend:null, model:null, effort:null};
@@ -921,16 +923,49 @@ globalThis.FormData = class extends Map {
   getAll(key) { return this.has(key) ? [this.get(key)] : []; }
 };
 calls.length = 0;
-reply = () => ({...bot, lessons_md:"other session\n"});
+const other = {...bot, lessons_md:"other <session>\n", lessons_hash:"b".repeat(64)};
+reply = args => args.operation === "update" ? {error:"Changed", code:"lessons_conflict"} : other;
 form.submit({preventDefault() {}});
 await tick();
-assert.deepEqual(calls.map(c => c.arguments.operation), ["load"]);
+assert.deepEqual(calls.map(c => c.arguments.operation), ["update", "load"]);
+assert.equal(calls[0].arguments.expected_lessons_hash, "a".repeat(64));
+assert.equal(calls[0].arguments.lessons_md, "draft");
+assert.equal(calls[1].arguments.scope, bot.scope);
+assert.equal(calls[1].arguments.project_root, "next");
 assert.match(byId("toast").textContent, /LESSONS\.md 保存冲突/);
 assert.equal(editor.value, "draft");
+assert.equal(editor.readOnly, true);
 assert.equal(byId("detail").innerHTML, originalForm);
+assert.equal(bot.lessons_hash, "a".repeat(64));
+assert.match(byId("lesson-conflict").innerHTML, /original/);
+assert.match(byId("lesson-conflict").innerHTML, /other &lt;session&gt;/);
+assert.equal(byId("lesson-merge").value, other.lessons_md);
+form.submit({preventDefault() {}});
+await tick();
 await byId("consolidate-preview").onclick();
-assert.equal(calls.length, 1);
-
+assert.equal(calls.length, 2);
+byId("lesson-merge").value += "merged draft";
+byId("accept-lesson-merge").onclick();
+assert.equal(calls.length, 2);
+assert.equal(editor.value, "other <session>\nmerged draft");
+assert.equal(editor.readOnly, false);
+assert.match(byId("lesson-conflict").innerHTML, /draft/);
+assert.equal(bot.lessons_hash, other.lessons_hash);
+assert.throws(() => showLessonConflict(bot, form, {...other, scope:"project"}), /同一专员/);
+assert.throws(() => showLessonConflict(bot, form, {...other, lessons_hash:undefined}), /同一专员/);
+assert.equal(editor.value, "other <session>\nmerged draft");
+assert.match(lessonChanges("a\r\n", "a\n"), /原始字节/);
+calls.length = 0;
+reply = args => args.operation === "update" ? {...bot, lessons_md:editor.value, lessons_hash:"d".repeat(64)}
+  : args.operation === "list_candidates" ? {candidates:[]} : {...info, project_root:args.project_root};
+form.submit({preventDefault() {}});
+await tick();
+assert.equal(calls[0].arguments.operation, "update");
+assert.equal(calls[0].arguments.expected_lessons_hash, other.lessons_hash);
+assert.equal(calls[0].arguments.lessons_md, "other <session>\nmerged draft");
+assert.equal(bot.lessons_hash, "d".repeat(64));
+editMode=true;
+renderBot(bot);
 editor.value = bot.lessons_md;
 const preview = {before_count:2, after_count:1, source_hash:"source", plan_hash:"plan",
   merge_candidates:[], keep_ids:[], retire_ids:[], conflict_groups:[], stale_candidates:[]};
@@ -948,7 +983,7 @@ reply = args => {
   if (args.operation === "rollback_lessons") return {restored:true, snapshot_id:"snapshot"};
   if (calls.at(-2)?.arguments.operation === "rollback_lessons" && !calls.at(-2).arguments.confirm_overwrite)
     return {...bot, lessons_md:"new <note>"};
-  return {...bot, lessons_md:"fresh\n"};
+  return {...bot, lessons_md:"fresh\n", lessons_hash:"e".repeat(64)};
 };
 calls.length = 0;
 await byId("consolidate-preview").onclick();
@@ -961,6 +996,7 @@ await byId("consolidate-apply").onclick();
 assert.equal(calls[3].arguments.expected_source_hash, preview.source_hash);
 assert.equal(calls[3].arguments.expected_plan_hash, preview.plan_hash);
 assert.equal(editor.value, "fresh\n");
+assert.equal(bot.lessons_hash, "e".repeat(64));
 await byId("rollback-lessons").onclick();
 assert.equal(calls.at(-2).arguments.operation, "rollback_lessons");
 assert.equal(calls.at(-2).arguments.confirm_overwrite, undefined);
@@ -984,6 +1020,22 @@ assert.deepEqual(calls[0].arguments, {
   skills:["audit", "check"], core_lessons_limit:4,
   knowledge:[{name:"Docs", path:"docs", summary:"Guide", index_file:null}],
 });
+editMode = true;
+renderBot({...bot, lessons_hash:undefined});
+assert.equal(editor.readOnly, true);
+assert.match(byId("detail").innerHTML, /当前服务未返回经验版本/);
+calls.length = 0;
+editor.value = "stale";
+form.submit({preventDefault() {}});
+await tick();
+assert.equal(calls.length, 0);
+assert.match(byId("toast").textContent, /缺少经验版本/);
+editor.value = bot.lessons_md;
+form.submit({preventDefault() {}});
+await tick();
+assert.equal(calls[0].arguments.operation, "update");
+assert.ok(!("lessons_md" in calls[0].arguments));
+assert.ok(!("expected_lessons_hash" in calls[0].arguments));
 clearTimeout(toastTimer);
 """)
 

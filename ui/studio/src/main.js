@@ -208,7 +208,9 @@ function submitForm(form, handler, pendingText) {
 function unwrapPayload(result) {
   const data = result.structuredContent;
   if (!data || data.error || (result.isError && !("clean" in data || "passed_checks" in data))) {
-    throw new Error(data?.error || result.content?.find((item) => item.type === "text")?.text || "服务未返回有效数据。");
+    const error = new Error(data?.error || result.content?.find(item => item.type === "text")?.text || "服务未返回有效数据。");
+    error.code = data?.code;
+    throw error;
   }
   return data;
 }
@@ -732,6 +734,58 @@ function readKnowledge(data) {
   });
 }
 
+const hasLessonRevision = bot => typeof bot.lessons_hash === "string" && /^[0-9a-f]{64}$/.test(bot.lessons_hash);
+
+// Show the changed range without computing a quadratic line-by-line diff on long documents.
+function lessonChanges(original, latest) {
+  const before = normalizeDocument(original).split("\n");
+  const after = normalizeDocument(latest).split("\n");
+  let start = 0;
+  while (start < before.length && before[start] === after[start]) start++;
+  if (start === before.length && start === after.length)
+    return '<p class="hint">可见文本相同，磁盘换行等原始字节发生了变化。</p>';
+  let a = before.length, b = after.length;
+  while (a > start && b > start && before[a - 1] === after[b - 1]) { a--; b--; }
+  return `<div class="grid-2">
+    <div><strong>打开时 · 第 ${start + 1} 行起</strong>${codeBlock(before.slice(start, a).join("\n") || "（空）")}</div>
+    <div><strong>磁盘上 · 第 ${start + 1} 行起</strong>${codeBlock(after.slice(start, b).join("\n") || "（空）")}</div>
+  </div>`;
+}
+
+function showLessonConflict(bot, form, latest) {
+  if (!hasLessonRevision(latest) || typeof latest.lessons_md !== "string" ||
+      latest.name !== bot.name || latest.scope !== bot.scope || latest.path !== bot.path) {
+    throw new Error("未能核对同一专员的最新版本，已保留草稿。请检查工作区和服务版本。");
+  }
+  const panel = byId("lesson-conflict");
+  const editor = field(form, "lessons_md");
+  const draft = editor.value;
+  editor.readOnly = true;
+  panel.hidden = false;
+  panel.dataset.pending = "true";
+  panel.innerHTML = `<div class="callout warn" role="alert"><strong>LESSONS.md 保存冲突</strong>
+    <p>本次修改均未写入。上方保留了你的草稿。请核对下方变化，并在磁盘最新版中合并需要的内容。</p></div>
+    ${lessonChanges(bot.lessons_md, latest.lessons_md)}
+    <label class="field"><span class="field-label">合并结果 · 从磁盘最新版开始</span>
+      <textarea id="lesson-merge" rows="10" class="code" spellcheck="false"></textarea></label>
+    <div>${btn("采用合并结果，返回编辑", 'id="accept-lesson-merge" class="btn-primary btn-sm"')}</div>`;
+  // Keep the merge buffer outside FormData. Only an explicit choice advances the edit base.
+  const merge = byId("lesson-merge");
+  merge.value = latest.lessons_md;
+  byId("accept-lesson-merge").onclick = () => {
+    bot.lessons_md = latest.lessons_md;
+    bot.lessons_hash = latest.lessons_hash;
+    editor.value = merge.value;
+    editor.readOnly = false;
+    delete panel.dataset.pending;
+    panel.innerHTML = `<div class="callout">已将合并结果放回编辑区。核对后请点「保存修改」。</div>
+      <details><summary>查看合并前的草稿</summary>${codeBlock(draft)}</details>`;
+    toast("");
+    editor.focus();
+  };
+  panel.scrollIntoView?.({block:"center"});
+}
+
 function renderBot(bot) {
   const backendNames = unique([...(snapshot.available_backends || []), bot.backend].filter(Boolean));
   const backendOptions = backendNames.map((name) => ({ value: name, label: BACKEND_LABELS[name] || name }));
@@ -861,7 +915,9 @@ function renderBot(bot) {
           </div>
           ${PROMPT_DOCS.map(([key, label]) => `<div data-pane="${key}" class="stack-sm"${key === activeDoc ? "" : " hidden"}>
             ${key === "role_md" ? `<div class="callout warn"><code>ROLE.md</code> 用来写职责和限制。操作步骤写在 <code>PLAYBOOK.md</code>，纠错记录写在 <code>LESSONS.md</code>。整理经验不会修改职责文件。</div>` : ""}
+            ${key === "lessons_md" && !hasLessonRevision(bot) ? '<p class="callout warn">当前服务未返回经验版本，LESSONS.md 暂为只读。请更新服务后重新打开，其他字段仍可编辑。</p>' : ""}
             ${textAreaField(key, `${label}（${bot[key].split(/\r?\n/).length} 行）`, bot[key], 14, true)}
+            ${key === "lessons_md" ? '<div id="lesson-conflict" class="stack-sm" aria-live="polite" hidden></div>' : ""}
           </div>`).join("")}
         </div>
       </div>
@@ -920,16 +976,17 @@ function renderBot(bot) {
 
   bindBackButton(true);
   const detailEl = byId("detail");
-  byId("documents").onclick = (event) => {
-    const key = event.target.closest("button[data-doc]")?.dataset.doc;
+  function selectDocument(key) {
     if (!key) return;
     activeDoc = key;
     for (const el of detailEl.querySelectorAll("[data-pane]")) el.hidden = el.dataset.pane !== key;
     for (const el of detailEl.querySelectorAll("[data-doc]")) el.setAttribute("aria-selected", String(el.dataset.doc === key));
-  };
+  }
+  byId("documents").onclick = event => selectDocument(event.target.closest("button[data-doc]")?.dataset.doc);
 
   if (editMode) {
     const form = byId("bot-editor");
+    field(form, "lessons_md").readOnly = !hasLessonRevision(bot);
     bindActivationForm(form);
     const knowledgeEditor = byId("knowledge");
     byId("add-knowledge").onclick = () => {
@@ -971,6 +1028,11 @@ function renderBot(bot) {
       void loadCandidates(bot);
     };
     submitForm(form, async (data) => {
+      if (byId("lesson-conflict").dataset.pending) {
+        selectDocument("lessons_md");
+        byId("lesson-merge").focus();
+        throw new Error("请先核对并采用合并结果，再保存修改。");
+      }
       const sources = readKnowledge(data);
       const activation = readActivation(data);
       const values = Object.fromEntries(data);
@@ -1009,12 +1071,18 @@ function renderBot(bot) {
         return "没有检测到需要保存的修改。";
       }
       if ("lessons_md" in edits) {
-        const latest = await manage("load", bot);
-        if (normalizeDocument(latest.lessons_md) !== normalizeDocument(bot.lessons_md)) {
-          throw new Error("LESSONS.md 保存冲突：其他会话或外部程序已更改原文。已保留当前编辑，请复制草稿，重新加载后合并。");
-        }
+        if (!hasLessonRevision(bot)) throw new Error("缺少经验版本，已保留草稿。请更新服务后重试。");
+        edits.expected_lessons_hash = bot.lessons_hash;
       }
-      const saved = await manage("update", bot, edits);
+      let saved;
+      try {
+        saved = await manage("update", bot, edits);
+      } catch (error) {
+        if (error.code !== "lessons_conflict" || !("lessons_md" in edits)) throw error;
+        selectDocument("lessons_md");
+        showLessonConflict(bot, form, await manage("load", bot));
+        throw new Error("LESSONS.md 保存冲突，已保留草稿。请先合并最新内容。");
+      }
       Object.assign(bot, saved);
       await refresh();
       editMode = false;
@@ -1163,6 +1231,9 @@ function bindConsolidation(bot) {
 function ensureSavedDocument(bot, key) {
   const form = byId("bot-editor");
   if (!form) return;
+  if (key === "lessons_md" && byId("lesson-conflict").dataset.pending) {
+    throw new Error("请先处理 LESSONS.md 保存冲突。");
+  }
   const editor = field(form, key);
   if (editor && normalizeDocument(editor.value) !== normalizeDocument(bot[key])) {
     const docName = key.replace("_md", "").toUpperCase() + ".md";
@@ -1173,10 +1244,14 @@ function ensureSavedDocument(bot, key) {
 async function syncDocument(bot, key) {
   const latest = await manage("load", bot);
   bot[key] = latest[key];
+  if (key === "lessons_md") bot.lessons_hash = latest.lessons_hash;
   const form = byId("bot-editor");
   if (form) {
     const editor = field(form, key);
-    if (editor) editor.value = latest[key];
+    if (editor) {
+      editor.value = latest[key];
+      if (key === "lessons_md") editor.readOnly = !hasLessonRevision(bot);
+    }
   }
   const preview = byId("detail")?.querySelector(`[data-doc-preview="${key}"]`);
   if (preview) preview.textContent = latest[key] || "（空白文档）";

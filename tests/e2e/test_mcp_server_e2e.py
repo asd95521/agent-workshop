@@ -287,6 +287,45 @@ class MCPStdioE2ETests(unittest.TestCase):
             self.assertFalse(ended["active"])
             self.assertFalse(list((state / "sessions").glob("*.json")))
 
+    def test_two_studio_servers_protect_a_correction_during_a_manual_edit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            config = root / "config.toml"
+            config.write_text("", encoding="utf-8")
+            env = {k: v for k, v in os.environ.items() if not k.startswith("AGENT_WORKSHOP_")}
+            env.update(PYTHONPATH=str(Path(__file__).resolve().parents[2] / "src"),
+                       PYTHONDONTWRITEBYTECODE="1", AGENT_WORKSHOP_USER_AGENTS_DIR=str(root / "user"))
+            args = [sys.executable, "-m", "agent_workshop", "mcp", "serve",
+                    "--config", str(config), "--state-dir", str(root / "state")]
+            pipes = dict(cwd=root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE)
+            with (subprocess.Popen(args, **pipes) as first, self._client(first) as a,
+                  subprocess.Popen(args, **pipes) as second, self._client(second) as b):
+                for request, _, send, _ in (a, b):
+                    request("initialize", {"protocolVersion": "2025-03-26"})
+                    send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+                studio = "studio_role_manage"
+                target = {"project_root": str(root), "name": "editor", "scope": "project"}
+                a[1](studio, {**target, "operation": "create", "lessons_md": "原文\r\n"})
+                opened = a[1](studio, {**target, "operation": "load"})
+                recorded = b[1]("role_learn", {
+                    "project_root": str(root), "role_name": "editor", "action": "record",
+                    "trigger": "提交前", "rule": "检查新增文件", "reason": "避免遗漏",
+                })
+                stale = {**target, "operation": "update", "lessons_md": "旧稿",
+                         "expected_lessons_hash": opened["lessons_hash"], "role_md": "未保存"}
+                self.assertEqual(a[1](studio, stale, error=True)["code"], "lessons_conflict")
+                fresh = a[1](studio, {**target, "operation": "load"})
+                self.assertEqual(fresh["role_md"], opened["role_md"])
+                self.assertEqual(fresh["lessons_hash"], recorded["file_hash"])
+                merged = a[1](studio, {
+                    **target, "operation": "update", "lessons_md": fresh["lessons_md"] + "合并稿\n",
+                    "expected_lessons_hash": fresh["lessons_hash"],
+                })
+                self.assertIn("检查新增文件", merged["lessons_md"])
+                self.assertEqual(b[1](studio, {**target, "operation": "load"}), merged)
+                self.assertFalse((root / "state" / "sessions").exists())
+
     def test_jobs_over_stdio_inspect_review_sync_and_apply_exact_tips(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

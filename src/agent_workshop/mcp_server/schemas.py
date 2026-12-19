@@ -442,7 +442,8 @@ TOOL_DEFINITIONS = [
     ),
     _tool("studio_snapshot", "Refresh the selected Studio view.", _STUDIO_VIEW, meta=_APP_ONLY),
     _tool(
-        "studio_role_manage", "Edit a scoped bot definition or manage its learning candidates.",
+        "studio_role_manage", "Edit a scoped bot definition or manage its learning candidates. "
+        "When updating lessons_md, send the original lessons_hash as expected_lessons_hash.",
         {
             "operation": {"type": "string", "enum": [
                 "load", "create", "update", "delete", "list_candidates", "propose", "promote",
@@ -453,7 +454,7 @@ TOOL_DEFINITIONS = [
             "description": _STRING, "default_sandbox": _SANDBOX, "backend": _NULLABLE_STRING,
             "model": _NULLABLE_STRING, "effort": _NULLABLE_STRING, "allow_paths": _STRING_ARRAY,
             "max_lessons": _INTEGER, "role_md": _STRING, "playbook_md": _STRING,
-            "lessons_md": _STRING, "candidate_id": _STRING,
+            "lessons_md": _STRING, "expected_lessons_hash": _STRING, "candidate_id": _STRING,
             "target": {"type": "string", "enum": ["lessons", "playbook"], "default": "lessons"},
             "trigger": _STRING, "mistake": _STRING, "rule": _STRING, "evidence": _STRING,
             "slug": _STRING, "apply": _FALSE, "merged_entries": _STRING_ARRAY,

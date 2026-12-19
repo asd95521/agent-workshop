@@ -10,10 +10,12 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Barrier
 from unittest.mock import patch
 
 from agent_workshop.core.locking import atomic_write_text
 from agent_workshop.roles import (
+    LessonConflictError,
     LessonEntry,
     RolesError,
     apply_consolidate_lessons,
@@ -29,6 +31,7 @@ from agent_workshop.roles import (
     rollback_lessons,
     serialize_lessons_document,
     undo_lesson,
+    update_role,
 )
 from agent_workshop.roles.lessons import _allocate_lesson_id
 from agent_workshop.roles.registry import _definition_lock
@@ -313,6 +316,60 @@ class LessonLearningTests(unittest.TestCase):
         self.assertEqual(undone, dict(undone=True, role_name="review",
                                       lesson_id=second["lesson_id"], file_hash=self.digest()))
         self.assertEqual(self.record()["lesson_id"], "L003")
+
+    def test_simultaneous_editors_commit_exactly_one_complete_definition(self):
+        gate = Barrier(2, timeout=10)
+
+        def save(label):
+            initial = load_role("review", **self.roots)
+            gate.wait()
+            try:
+                return update_role(
+                    "review", **self.roots, description=label, role_md=label,
+                    playbook_md=label, lessons_md=initial.lessons_md + label,
+                    expected_lessons_hash=initial.lessons_hash,
+                )
+            except LessonConflictError:
+                return None
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(save, ("window-a", "window-b")))
+        winner, = (result for result in results if result is not None)
+        saved = load_role("review", **self.roots)
+        self.assertEqual(winner["lessons_hash"], self.digest())
+        self.assertEqual(saved.description, saved.role_md)
+        self.assertEqual(saved.description, saved.playbook_md)
+        self.assertEqual(saved.lessons_md, "# Lessons\n" + winner["description"])
+        self.assertEqual(saved.description, winner["description"])
+
+    def test_stale_edit_cannot_drop_record_or_consolidation_and_retry_uses_new_revision(self):
+        before = load_role("review", **self.roots)
+        entry = self.record()
+        current = self.path.read_bytes()
+        with patch("agent_workshop.roles.registry.atomic_write_text") as write:
+            with self.assertRaises(LessonConflictError):
+                update_role("review", **self.roots, lessons_md=before.lessons_md + "draft",
+                            expected_lessons_hash=before.lessons_hash, role_md="rejected")
+            write.assert_not_called()
+        self.assertEqual(self.path.read_bytes(), current)
+        metadata = update_role("review", **self.roots, description="metadata only")
+        self.assertEqual(metadata["lessons_hash"], entry["file_hash"])
+        self.assertEqual(self.path.read_bytes(), current)
+        self.assertEqual(self.preview()["source_hash"], metadata["lessons_hash"])
+        plan = self.preview()
+        self.apply(plan, curated_entries=[{**plan["proposed_entries"][0], "rule": "New rule"}],
+                   confirm_custom=True, expected_plan_hash=None)
+        with self.assertRaises(LessonConflictError):
+            update_role("review", **self.roots, lessons_md=metadata["lessons_md"] + "draft",
+                        expected_lessons_hash=metadata["lessons_hash"])
+        latest = load_role("review", **self.roots)
+        merged = update_role("review", **self.roots, lessons_md=latest.lessons_md + "\ndraft",
+                             expected_lessons_hash=latest.lessons_hash)
+        self.assertEqual(merged["lessons_hash"], self.digest())
+        self.assertIn("draft", merged["lessons_md"])
+        self.assertIn("New rule", merged["lessons_md"])
+        self.assertEqual([entry["lesson_id"] for entry in list_lessons("review", **self.options)],
+                         ["L001"])
 
     def test_distinct_concurrent_writers_do_not_lose_entries_or_apply_a_stale_plan(self):
         plan = self.preview()

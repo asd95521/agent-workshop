@@ -78,6 +78,7 @@ from agent_workshop.memory import MemoryError
 from agent_workshop.memory.lint import lint_memory
 from agent_workshop.memory.router import route_memory
 from agent_workshop.roles import (
+    LessonConflictError,
     RolesError,
     activate_session,
     apply_consolidate_lessons,
@@ -138,7 +139,7 @@ _STUDIO_OPERATION_FIELDS = {
         "load": set(),
         "delete": set(),
         "create": _STUDIO_ROLE_EDIT_FIELDS | {"from_template", "force"},
-        "update": _STUDIO_ROLE_EDIT_FIELDS,
+        "update": _STUDIO_ROLE_EDIT_FIELDS | {"expected_lessons_hash"},
         "list_candidates": set(),
         "propose": {"trigger", "mistake", "rule", "evidence", "slug"},
         "promote": {"candidate_id", "target"},
@@ -283,6 +284,8 @@ def _validate_operation(tool: str, arguments: dict[str, Any]) -> set[str] | None
 
     allowed = common | operations[operation]
     _check_operation_fields(operation, arguments, allowed, required.get(operation, set()))
+    if "expected_lessons_hash" in arguments and "lessons_md" not in arguments:
+        raise InvalidParamsError("expected_lessons_hash requires 'lessons_md'.")
     if operation == "undo" and not {"lesson_id", "session_id"}.intersection(arguments):
         raise InvalidParamsError("Undo requires 'lesson_id' or 'session_id'.")
     if (operation == "consolidate_apply"
@@ -945,7 +948,10 @@ class AgentWorkshopMCPServer:
         if operation in ("create", "load"):
             return self._role_load(cfg, name, scope=scope, **roots)
         if operation == "update":
-            updated = update_role(name, scope=scope, extra_patterns=patterns, **roots, **fields)
+            try:
+                updated = update_role(name, scope=scope, extra_patterns=patterns, **roots, **fields)
+            except LessonConflictError as exc:
+                return {"error": str(exc), "code": "lessons_conflict"}, True
             _check_role_content(updated, patterns)
             return updated, False
         if operation == "delete":

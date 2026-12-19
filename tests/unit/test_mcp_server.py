@@ -582,6 +582,10 @@ class MCPProtocolTests(unittest.TestCase):
             ("role", "create", "apply", False),
             ("role", "update", "from_template", None),
             ("role", "update", "force", False),
+            ("role", "create", "expected_lessons_hash", "a" * 64),
+            ("role", "load", "expected_lessons_hash", "a" * 64),
+            ("role", "rollback_lessons", "expected_lessons_hash", "a" * 64),
+            ("role", "consolidate_apply", "expected_lessons_hash", "a" * 64),
             ("role", "list_candidates", "candidate_id", "review"),
             ("role", "propose", "target", "lessons"),
             ("role", "promote", "merged_entries", []),
@@ -607,6 +611,14 @@ class MCPProtocolTests(unittest.TestCase):
                 self.assertIn(repr(field), response["error"]["message"])
 
     def test_studio_role_manage_requires_operation_fields(self) -> None:
+        for bad in ({"expected_lessons_hash": "a" * 64},
+                    {"expected_lessons_hash": False, "lessons_md": "draft"}):
+            response = self.request("tools/call", params={
+                "name": "studio_role_manage",
+                "arguments": {"operation": "update", "name": "sample", **bad},
+            })
+            self.assertEqual(response["error"]["code"], -32602)
+            self.assertIn("expected_lessons_hash", response["error"]["message"])
         for operation, fields in (
             ("propose", {"trigger": "Review", "mistake": "Missed a check",
                          "rule": "Verify boundaries", "evidence": "A check failed"}),
@@ -875,6 +887,74 @@ class MCPToolTests(unittest.TestCase):
         self.assertTrue(bot("delete")["deleted"])
         self.assertEqual(bot("load", scope="project"), project)
 
+    def test_studio_lesson_update_conflicts_do_not_persist_sibling_edits_or_leak_content(self):
+        roots = {"project_root": str(self.root), "user_root": str(self.root / "user")}
+
+        def bot(op, *, scope="project", error=False, **fields):
+            return self.call_tool("studio_role_manage", {
+                **roots, "name": "bot", "scope": scope, "operation": op, **fields,
+            }, is_error=error)["structuredContent"]
+
+        user = bot("create", scope="user", lessons_md="user notes")
+        base = bot("create", lessons_md="first\r\n")
+        version = base["lessons_hash"]
+        self.assertEqual(version, hashlib.sha256(b"first\r\n").hexdigest())
+        self.assertEqual(version, bot("load")["lessons_hash"])
+        self.assertEqual(version, bot("consolidate_preview")["source_hash"])
+        self.assertIn("expected_lessons_hash", bot("update", error=True, lessons_md="draft")["error"])
+        self.assertEqual(bot("load"), base)
+        self.assertEqual(bot("update", lessons_md=base["lessons_md"]), base)
+
+        self.call_tool("role_learn", {
+            **roots, "role_name": "bot", "action": "record",
+            "trigger": "Review", "rule": "server-side note", "reason": "New evidence",
+        })
+        current = bot("load")
+        self.assertNotEqual(current["lessons_hash"], version)
+        stale = dict(lessons_md="draft text", role_md="not saved", description="not saved",
+                     expected_lessons_hash=version)
+        error = bot("update", error=True, **stale)
+        self.assertEqual(error["code"], "lessons_conflict")
+        for text in ("server-side note", "draft text", current["lessons_hash"]):
+            self.assertNotIn(text, json.dumps(error))
+        self.assertEqual(bot("load"), current)
+        self.assertEqual(bot("load", scope="user"), user)
+        wrong_scope = bot("update", scope="user", error=True, **stale)
+        self.assertEqual(wrong_scope["code"], "lessons_conflict")
+        self.assertEqual(bot("load", scope="user"), user)
+        other = bot("update", description="metadata")
+        self.assertEqual(other["lessons_hash"], current["lessons_hash"])
+        merged = bot("update", expected_lessons_hash=current["lessons_hash"],
+                     lessons_md=current["lessons_md"] + "\nuser draft\n")
+        self.assertEqual(bot("load"), merged)
+        self.assertIn("server-side note", merged["lessons_md"])
+        self.assertIn("user draft", merged["lessons_md"])
+        self.assertEqual(bot("load", scope="user"), user)
+        self.assertEqual(bot("update", error=True, **stale)["code"], "lessons_conflict")
+
+    def test_studio_lesson_merge_respects_current_guard_and_missing_files(self):
+        roots = {"project_root": str(self.root), "scope": "project", "name": "guarded"}
+        role = self.call_tool("studio_role_manage", {
+            **roots, "operation": "create", "lessons_md": "before",
+        })["structuredContent"]
+        path = Path(role["path"]) / "LESSONS.md"
+        (self.root / ".agent-workshop.toml").write_text(
+            '[secret_guard]\nextra_patterns = ["blocked-[0-9]+"]\n', encoding="utf-8",
+        )
+        update = {**roots, "operation": "update", "expected_lessons_hash": role["lessons_hash"]}
+        result = self.call_tool("studio_role_manage", {
+            **update, "lessons_md": "blocked-47",
+        }, is_error=True)
+        self.assertIn("custom_pattern_0", result["structuredContent"]["error"])
+        self.assertNotIn("blocked-47", json.dumps(result))
+        self.assertEqual(path.read_bytes(), b"before")
+        path.unlink()
+        missing = self.call_tool("studio_role_manage", {
+            **update, "lessons_md": "draft",
+        }, is_error=True)["structuredContent"]
+        self.assertEqual(missing["code"], "lessons_conflict")
+        self.assertFalse(path.exists())
+
     def test_studio_consolidation_uses_the_selected_definition_and_never_distills(self) -> None:
         roots = {"project_root": str(self.root), "user_root": str(self.root / "user")}
 
@@ -916,7 +996,8 @@ class MCPToolTests(unittest.TestCase):
             self.assertEqual(bot("load"), original)
             self.assertEqual(bot("load", scope="project"), project)
             # Studio extracts the current hash from this error only after a guarded rollback fails.
-            bot("update", lessons_md=original["lessons_md"] + "\nNew correction\n")
+            bot("update", lessons_md=original["lessons_md"] + "\nNew correction\n",
+                expected_lessons_hash=original["lessons_hash"])
             current = bot("consolidate_preview")["source_hash"]
             conflict = self.call_tool("studio_role_manage", {
                 **roots, "operation": "rollback_lessons", "name": "bot", "scope": "user",

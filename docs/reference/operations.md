@@ -77,6 +77,10 @@ The [worked example](../guides/review-cycle.md) creates a release editor. Its `r
 - For an uncertain correction, propose evidence with `role_evolve(action="propose", ...)`. A maintainer can review candidates before promoting one to a lesson or procedure.
 - Use `consolidate_preview` to see a proposed consolidation. Recheck changes, confirm the plan, then supply its source and plan hashes to `consolidate_apply`. Retain the snapshot ID for rollback. Later edits require renewed review before overwriting.
 
+When editing `LESSONS.md`, keep the `lessons_hash` returned with the original `studio_role_manage` load. Use the same roots, scope and name on update. Send the edited `lessons_md` and the original hash as `expected_lessons_hash`. Python callers of `update_role` use the same fields. The hash covers the original bytes, including line endings. Omit both fields for other edits. A changed document without a hash is rejected. No hash is needed to create a new role.
+
+A `lessons_conflict` error means none of the submitted fields were saved. Studio keeps the draft and opens a merge editor based on the latest file. Review the changed lines, merge the draft and explicitly save again. With an older server that returns no hash, Studio leaves the lessons document read-only. Keep a copy of unsaved work before closing the editor.
+
 **Shortcut sync writes client files.** Inspect the destination first. `agent-workshop role sync-shortcuts` defaults to both clients. Choose `--target codex` or `--target antigravity` for one client. In Studio use `studio_overview_action(operation="sync_shortcuts", target="all")` for both. The app operation defaults to Antigravity if the target is omitted. Codex uses `~/.codex/skills`. The Antigravity plugin uses `skills/` and `agents/`. Inspect skipped or locally modified files after syncing.
 
 ## Teams

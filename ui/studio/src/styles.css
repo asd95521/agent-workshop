@@ -166,6 +166,11 @@ button, input, textarea, select {
 }
 .segmented.full { width: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
 
+/* Long document names must not widen the adjacent editor and conflict controls. */
+#documents { min-width: 0; grid-auto-columns: minmax(0, 1fr); align-items: stretch; }
+#documents button { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+#lesson-conflict { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+
 .tab-count {
   display: inline-flex;
   align-items: center;
@@ -916,6 +921,7 @@ details[open] > .summary-toggle { margin-bottom: 10px; }
   .topbar-right .btn-ghost span, .top-tabs .ico, .top-tabs .tab-count:not(#count-inbox) { display: none; }
   .top-tabs button { padding: 5px 6px; gap: 4px; }
   .duty-actions > button { flex: 1 1 auto; white-space: normal; }
+  #documents button { font-size: 12px; padding-inline: 3px; }
 }
 
 @media (max-width: 435px) {

@@ -26,6 +26,7 @@ from agent_workshop.roles import (
     create_role,
     create_team,
     inspect_team_state,
+    load_role,
     load_team,
     register_team_subcommands,
     run_panel,
@@ -146,7 +147,8 @@ class TeamRunnerTests(unittest.TestCase):
             "- **Trigger**: Review\n- **Rule**: Check input\n- **Reason**: Avoid crashes\n"
             "<!-- agent-workshop:lessons:v1:end -->\n"
         )
-        update_role("alpha", lessons_md=text, **self.roots)
+        update_role("alpha", lessons_md=text, **self.roots,
+                    expected_lessons_hash=load_role("alpha", **self.roots).lessons_hash)
 
         def runner(role, prompt, stage):
             if role.name == "alpha":
@@ -515,7 +517,7 @@ class TeamRunnerTests(unittest.TestCase):
             "<!-- agent-workshop:lessons:v1:start id=L002 tier=topic tags=dispatch -->\n"
             "- **Trigger**: Assignment\n- **Rule**: Verify owner\n- **Reason**: Accountability\n"
             "<!-- agent-workshop:lessons:v1:end -->\n"
-        ), **self.roots)
+        ), expected_lessons_hash=load_role("dispatcher", **self.roots).lessons_hash, **self.roots)
         (state / "private.md").write_text("UNDECLARED DOCUMENT", encoding="utf-8")
         (state / "roster.md").write_text("Dispatcher is on duty.", encoding="utf-8")
         board_before = (state / "board.md").read_text(encoding="utf-8")

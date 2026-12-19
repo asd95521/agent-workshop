@@ -5,6 +5,10 @@ class RolesError(RuntimeError):
     """Raised when a role, team, or evolution operation is invalid."""
 
 
+class LessonConflictError(RolesError):
+    """A full-document edit was based on a superseded LESSONS.md snapshot."""
+
+
 from .registry import (  # noqa: E402
     ALLOWED_ACTIVATION_MODES,
     ActivationSpec,
@@ -73,6 +77,7 @@ from .cli_cmd import register_role_subcommands, register_team_subcommands  # noq
 
 __all__ = [
     "RolesError",
+    "LessonConflictError",
     "ALLOWED_ACTIVATION_MODES",
     "ActivationSpec",
     "parse_activation",

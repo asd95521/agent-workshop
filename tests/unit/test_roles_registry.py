@@ -1,6 +1,7 @@
 """Tests for role and team discovery, schemas, templates, and CLI registration."""
 
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -265,6 +266,7 @@ class RolesRegistryTests(unittest.TestCase):
         result = update_role(
             "bot", scope="user", description="Edited", default_sandbox="workspace-write",
             role_md="Rules", playbook_md="Playbook", lessons_md="", allow_paths=["docs"],
+            expected_lessons_hash=load_role("bot", scope="user", **self.roots).lessons_hash,
             backend="generic", model="fixture", effort="high", max_lessons=3, **self.roots,
         )
         self.assertEqual(json.loads(json.dumps(result)), result)
@@ -330,7 +332,10 @@ class RolesRegistryTests(unittest.TestCase):
         marker = "restricted-example"
         for update, name, edits in (
             (update_role, "editor", {"description": marker, "role_md": "Safe"}),
-            (update_role, "editor", {"role_md": "Safe", "lessons_md": marker}),
+            (update_role, "editor", {
+                "role_md": "Safe", "lessons_md": marker,
+                "expected_lessons_hash": load_role("editor", **self.roots).lessons_hash,
+            }),
             (update_team, "editors", {"description": marker, "team_md": "Safe"}),
             (update_team, "editors", {"kind": "squad", "shared_state_files": ["new.md"], "team_md": marker}),
         ):
@@ -377,7 +382,8 @@ class RolesRegistryTests(unittest.TestCase):
 
     def test_update_rolls_back_earlier_writes_if_manifest_write_fails(self) -> None:
         role = Path(create_role("editor", **self.roots)["path"])
-        docs = [role / filename for filename in ("ROLE.md", "PLAYBOOK.md", "role.toml")]
+        docs = [role / filename for filename in ("ROLE.md", "PLAYBOOK.md", "LESSONS.md", "role.toml")]
+        docs[2].write_bytes("原有经验\r\n".encode())
         docs[0].write_bytes(b"original\r\n")
         before = [doc.read_bytes() for doc in docs]
 
@@ -388,7 +394,9 @@ class RolesRegistryTests(unittest.TestCase):
 
         with patch("agent_workshop.roles.registry.atomic_write_text", side_effect=fail_manifest):
             with self.assertRaisesRegex(OSError, "Write failed"):
-                update_role("editor", role_md="edited", playbook_md="edited", **self.roots)
+                update_role("editor", role_md="edited", playbook_md="edited", lessons_md="edited",
+                            expected_lessons_hash=load_role("editor", **self.roots).lessons_hash,
+                            **self.roots)
         self.assertEqual([doc.read_bytes() for doc in docs], before)
 
     def test_list_is_lazy_and_project_overrides_user(self) -> None:
@@ -485,6 +493,55 @@ class RolesRegistryTests(unittest.TestCase):
             with self.assertRaises(RolesError):
                 roles.build_role_context("helper", char_budget=budget, **self.roots)
 
+    def test_lessons_revision_is_derived_from_the_same_raw_read_and_preserves_crlf(self) -> None:
+        path = Path(create_role("editor", **self.roots)["path"]) / "LESSONS.md"
+        original = "\ufeff# 经验\r\n甲\r\n".encode()
+        path.write_bytes(original)
+        read = Path.read_bytes
+
+        def replace_after_read(target):
+            raw = read(target)
+            if target == path:
+                target.write_bytes(b"changed\n")
+            return raw
+
+        with patch.object(Path, "read_bytes", replace_after_read):
+            role = load_role("editor", **self.roots)
+        self.assertEqual(role.lessons_md, "\ufeff# 经验\n甲\n")
+        self.assertEqual(role.lessons_hash, hashlib.sha256(original).hexdigest())
+        self.assertEqual(path.read_bytes(), b"changed\n")
+        self.assertNotIn("lessons_hash", list_roles(**self.roots)[0])
+        with self.assertRaises(roles.LessonConflictError):
+            update_role("editor", **self.roots, lessons_md="draft",
+                        expected_lessons_hash=role.lessons_hash)
+        path.write_bytes(original)
+        echoed = update_role("editor", **self.roots, model="unchanged-text",
+                             lessons_md=role.lessons_md)
+        self.assertEqual(echoed["lessons_hash"], role.lessons_hash)
+        self.assertEqual(path.read_bytes(), original)
+        path.write_bytes(role.lessons_md.encode())
+        with self.assertRaises(roles.LessonConflictError):
+            update_role("editor", **self.roots, lessons_md="stale",
+                        expected_lessons_hash=role.lessons_hash)
+        current = load_role("editor", **self.roots)
+        updated = update_role("editor", **self.roots, lessons_md="合并后的经验\r\n",
+                              expected_lessons_hash=current.lessons_hash)
+        self.assertEqual(path.read_bytes(), "合并后的经验\r\n".encode())
+        self.assertEqual(updated["lessons_hash"], hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertEqual(updated, roles.role_to_dict(load_role("editor", **self.roots)))
+
+    def test_missing_invalid_and_orphan_lesson_hashes_fail_before_any_write(self) -> None:
+        folder = Path(create_role("editor", **self.roots)["path"])
+        before = {p: p.read_bytes() for p in folder.glob("*") if p.is_file()}
+        for args in (
+            {"lessons_md": "unversioned"}, {"expected_lessons_hash": "a" * 64},
+            *({"lessons_md": "draft", "expected_lessons_hash": value}
+              for value in ("", 3, False, "z" * 64, "x", "0" * 64)),
+        ):
+            with self.subTest(args=args), self.assertRaises(RolesError):
+                update_role("editor", description="reject", role_md="reject", **args, **self.roots)
+            self.assertEqual(before, {p: p.read_bytes() for p in folder.glob("*") if p.is_file()})
+
     def test_role_edits_refuse_damaged_lessons_before_replacing_any_document(self) -> None:
         folder = Path(create_role("helper", **self.roots)["path"])
         path = folder / "LESSONS.md"
@@ -492,13 +549,15 @@ class RolesRegistryTests(unittest.TestCase):
         constitution = (folder / "ROLE.md").read_bytes()
         damaged = "<!-- agent-workshop:lessons:v1:start id=L001 tier=core -->\n"
         with self.assertRaises(RolesError):
-            update_role("helper", lessons_md=damaged, role_md="New", **self.roots)
+            update_role("helper", lessons_md=damaged, role_md="New", **self.roots,
+                        expected_lessons_hash=hashlib.sha256(original).hexdigest())
         self.assertEqual(path.read_bytes(), original)
         self.assertEqual((folder / "ROLE.md").read_bytes(), constitution)
         unknown = damaged.replace("v1", "v2").encode()
         path.write_bytes(unknown)
         with self.assertRaises(RolesError):
-            update_role("helper", lessons_md="Replacement", **self.roots)
+            update_role("helper", lessons_md="Replacement", **self.roots,
+                        expected_lessons_hash=hashlib.sha256(unknown).hexdigest())
         with self.assertRaises(RolesError):
             create_role("helper", force=True, **self.roots)
         self.assertEqual(path.read_bytes(), unknown)
@@ -761,8 +820,10 @@ class RolesRegistryTests(unittest.TestCase):
                     update_role(field, model="edited", extra_patterns=[r"legacy-\d+"], **self.roots)
                 self.assertNotIn(marker, str(blocked.exception))
                 self.assertEqual(manifest.read_bytes(), before)
-                result = update_role(field, extra_patterns=[r"legacy-\d+"],
-                                     **{field: "clean"}, **self.roots)
+                edits = {field: "clean"}
+                if field == "lessons_md":
+                    edits["expected_lessons_hash"] = load_role(field, **self.roots).lessons_hash
+                result = update_role(field, extra_patterns=[r"legacy-\d+"], **edits, **self.roots)
                 self.assertEqual(result[field], "clean")
 
     def test_create_and_update_parse_rendered_manifest_before_writing(self) -> None:
