@@ -29,6 +29,7 @@ from agent_workshop.core.paths import PathSecurityError
 from agent_workshop.jobs import JobsError, create_inbox_item, create_job, get_inbox_item
 from agent_workshop.mcp_server import AgentWorkshopMCPServer, studio
 from agent_workshop.mcp_server.schemas import InvalidParamsError, validate_arguments
+from agent_workshop.mcp_server.server import _tool_result
 from agent_workshop.mcp_server.studio import (
     MCP_APP_MIME_TYPE, STUDIO_APP_URI, build_studio_snapshot, serialize_team,
 )
@@ -81,6 +82,31 @@ class MCPProtocolTests(unittest.TestCase):
                         },
                     },
                 )
+
+    def test_compact_tool_text_preserves_unicode_whitespace_and_errors(self) -> None:
+        for payload, failed in (
+            ({"members_context": [{"prompt": "中文 🔍\r\n  缩进\t\"x\"\\end"}],
+              "tags": [True, None, 1.5]}, False),
+            ({"error": "目录不存在", "details": ["文档", "αβ", "a, b: c"]}, True),
+            ({"route_summary": "路由已调用｜无推荐｜未激活"}, False),
+        ):
+            with self.subTest(failed=failed, fields=list(payload)):
+                result = _tool_result(payload, failed)
+                self.assertIs(result["isError"], failed)
+                self.assertEqual(result["structuredContent"], payload)
+                body = result["content"][0]["text"]
+                self.assertEqual(body, json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+                self.assertEqual(json.loads(body), payload)
+                self.assertLess(len(body.encode()), len(json.dumps(payload).encode()))
+        for invalid in (float("inf"), float("-inf"), float("nan")):
+            with self.assertRaises(ValueError):
+                _tool_result({"value": invalid}, False)
+
+    def test_tool_text_escapes_only_unpaired_surrogates(self) -> None:
+        payload = {"filename": "项目-\udc80.md"}
+        body = _tool_result(payload, False)["content"][0]["text"]
+        self.assertIn("项目-", body)
+        self.assertEqual(json.loads(body.encode("utf-8")), payload)
 
     def test_tools_list_has_exact_schemas(self) -> None:
         required = {

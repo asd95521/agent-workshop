@@ -8,6 +8,8 @@ Use `agent-workshop --help` to list commands and `agent-workshop <group> --help`
 
 The local service speaks newline-delimited JSON-RPC over stdio. Start it with `agent-workshop mcp serve`. With all four modules enabled, `tools/list` exposes 26 tools. Of these, six are reserved for the Studio app. `studio_open` is also available to a host assistant. Use the CLI if the client cannot display MCP Apps.
 
+Tool responses contain compact Unicode JSON in `content[0].text` and the same data in `structuredContent`. Parse one representation. Whitespace inside prompts and error messages is preserved.
+
 | Module | CLI groups | MCP tools |
 | --- | --- | --- |
 | Collaboration | `collab` | `collab_start`, `collab_status`, `collab_check`, `collab_resume`, `collab_apply`, `collab_cleanup` |

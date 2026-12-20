@@ -338,7 +338,9 @@ class MCPStdioE2ETests(unittest.TestCase):
                 result = reply["result"]
                 self.assertIs(result["isError"], False, result)
                 payload = result["structuredContent"]
-                self.assertEqual(json.loads(result["content"][0]["text"]), payload)
+                text = result["content"][0]["text"]
+                self.assertEqual(json.loads(text), payload)
+                self.assertEqual(text, json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
                 payloads.append(payload)
             role, active, receipt, status, ended = payloads
             self.assertEqual(role["name"], "editor")

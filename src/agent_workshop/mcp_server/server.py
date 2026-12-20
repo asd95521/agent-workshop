@@ -213,10 +213,11 @@ def _rpc_error(request_id: _RequestId, code: int, message: str) -> dict[str, Any
 
 
 def _tool_result(payload: dict[str, Any], is_error: bool) -> dict[str, Any]:
-    # Avoid expanding short Chinese receipts into long strings of Unicode escapes.
-    compact = "route_summary" in payload
-    encoded = json.dumps(payload, allow_nan=False, ensure_ascii=not compact,
-                         separators=(",", ":") if compact else None)
+    # Compact the tool's JSON text. Keep structured data and RPC framing intact.
+    encoded = json.dumps(payload, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
+    # Filesystem strings can include lone surrogates. Escape just those invalid code points.
+    if re.search(r"[\ud800-\udfff]", encoded):
+        encoded = encoded.encode("utf-8", errors="backslashreplace").decode("utf-8")
     return {
         "content": [{"type": "text", "text": encoded}],
         "structuredContent": payload,

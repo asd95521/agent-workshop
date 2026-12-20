@@ -249,6 +249,8 @@ Studio 沿用 `studio_role_manage` 和 `studio_team_manage`，操作为 `context
 
 ## stdio MCP 接口
 
+工具结果的 `content[0].text` 使用紧凑 JSON，直接保留中文，字符串内部的换行、缩进和符号经解析后不变。文件名中的孤立代理码位仍转义。`structuredContent` 和 `isError` 的含义不变。客户端可直接选用结构化结果，或解析文本块，无需向模型重复传入两份。外层 JSON-RPC 仍按行传输。
+
 `agent-workshop mcp serve` 用纯标准库实现 JSON-RPC 2.0。stdin 和 stdout 采用 UTF-8，每行一个 JSON 对象。服务支持工具、资源和动态 Prompt，通知不产生响应。每次列出或调用工具都会重新加载配置。调用时递归校验参数，并按具体操作检查允许字段和模块开关。[传输与派发](../src/agent_workshop/mcp_server/server.py) · [工具 schema](../src/agent_workshop/mcp_server/schemas.py)
 
 默认启用全部模块时，`tools/list` 共列出 **26 个工具**，其中 19 个常规工具、7 个 Studio 工具。`studio_open` 同时向模型和应用开放，其余 6 个 Studio 工具仅向应用开放。
