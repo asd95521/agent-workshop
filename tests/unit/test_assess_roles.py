@@ -157,3 +157,57 @@ class AssessmentTests(unittest.TestCase):
         sheet["cases"]["field-change"]["grades"]["B"]["risk"] = 1
         with self.assertRaises(exam.Invalid):
             exam.score(self.bank, records, sheet)
+
+    def versions(self):
+        first = self.complete()
+        second = copy.deepcopy(first)
+        second["definition"] = "a" * 64
+        for pair in second["cases"].values():
+            for side in exam.SIDES:
+                pair[side]["session"] += "-second"
+        return first, second
+
+    def test_compare_tracks_dimension_losses_even_if_points_rise(self):
+        first, second = self.versions()
+        sheet = self.grade(second, 4)
+        task = sheet["cases"]["field-change"]
+        for label, answer in task["answers"].items():
+            if answer["answer"] == "response-1":
+                task["grades"][label]["risk"] = 2
+        result = exam.compare((self.bank, first, self.grade(first)), (self.bank, second, sheet))
+        self.assertEqual(result["valid"], 3)
+        self.assertEqual(result["regressed_cases"], ["field-change"])
+        self.assertEqual(result["cases"]["field-change"]["regressions"], ["risk"])
+        self.assertEqual(result["cases"]["field-change"]["point_change"], 15)
+        self.assertEqual(result["mean_lift_change"], 21.67)
+
+    def test_do_not_compare_different_sessions_conditions_or_roles(self):
+        first, second = self.versions()
+        for side in exam.SIDES:
+            second["cases"]["retry-policy"][side]["tools"] = "other"
+        second["cases"]["optional-field"]["plain"]["session"] = "private-plain-field-change"
+        a = self.bank, first, self.grade(first)
+        result = exam.compare(a, (self.bank, second, self.grade(second)))
+        self.assertEqual(result["valid"], 0)
+        self.assertIsNone(result["mean_point_change"])
+        self.assertIn("conditions_differ", result["cases"]["retry-policy"]["reasons"])
+        self.assertIn("reused_session", result["cases"]["field-change"]["reasons"])
+        second["role"] = "different"
+        with self.assertRaises(exam.Invalid):
+            exam.compare(a, (self.bank, second, self.grade(second)))
+
+    def test_match_by_content_and_id_not_order_or_membership(self):
+        first, second = self.versions()
+        baseline = copy.deepcopy(self.bank), first, self.grade(first)
+        self.bank["cases"].reverse()
+        removed = self.bank["cases"].pop()
+        del second["cases"][removed["id"]]
+        changed = self.bank["cases"][0]
+        changed["version"] += 1
+        for side in exam.SIDES:
+            second["cases"][changed["id"]][side]["task_hash"] = exam.fingerprint(changed)
+        result = exam.compare(baseline, (self.bank, second, self.grade(second, 2)))
+        self.assertEqual(result["valid"], 1)
+        self.assertEqual(result["mean_point_change"], -25)
+        self.assertEqual(result["cases"][changed["id"]]["reasons"], ["different_materials"])
+        self.assertEqual(result["cases"][removed["id"]]["reasons"], ["candidate_missing"])

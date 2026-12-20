@@ -290,9 +290,70 @@ def read_review(folder):
         return None
 
 
+def sessions(records):
+    return {pair[side]["session"].strip() for pair in records["cases"].values()
+            for side in SIDES if pair[side]["answer"]}
+
+
+def compare(baseline, candidate):
+    """Recompute both scores from evidence, matching cases before any aggregation."""
+    old, new = score(*baseline), score(*candidate)
+    require(old["role"] == new["role"], "different specialists")
+    repeated = sessions(baseline[1]) & sessions(candidate[1])
+    results = {}
+    for key in sorted(old["cases"].keys() | new["cases"].keys()):
+        row = {"status": "excluded", "reasons": []}
+        results[key] = row
+        for label, report in (("baseline", old), ("candidate", new)):
+            item = report["cases"].get(key)
+            if item is None:
+                row["reasons"].append(label + "_missing")
+            elif item["status"] != "assessed":
+                row["reasons"].extend(label + "_" + reason for reason in item["reasons"])
+        if row["reasons"]:
+            continue
+        first, second = (run[1]["cases"][key] for run in (baseline, candidate))
+        if first["plain"]["task_hash"] != second["plain"]["task_hash"]:
+            row["reasons"].append("different_materials")
+        if any(first["plain"][k] != second["plain"][k] for k in SETTINGS):
+            row["reasons"].append("conditions_differ")
+        if any(first[side]["session"].strip() in repeated
+               or second[side]["session"].strip() in repeated for side in SIDES):
+            row["reasons"].append("reused_session")
+        if row["reasons"]:
+            continue
+        a, b = old["cases"][key], new["cases"][key]
+        prev, curr = a["scores"]["specialist"], b["scores"]["specialist"]
+        diffs = {k: curr["dimensions"][k] - prev["dimensions"][k] for k in RUBRIC}
+        row.update(
+            status="compared", baseline=prev["points"], candidate=curr["points"],
+            point_change=curr["points"] - prev["points"], dimension_changes=diffs,
+            regressions=[k for k, delta in diffs.items() if delta < 0],
+            baseline_lift=a["delta"], candidate_lift=b["delta"],
+            lift_change=b["delta"] - a["delta"],
+            lessons_changed=first["specialist"]["lessons"] != second["specialist"]["lessons"],
+        )
+    matched = [row for row in results.values() if row["status"] == "compared"]
+    return {
+        "role": old["role"], "baseline_definition": old["definition"],
+        "candidate_definition": new["definition"], "valid": len(matched), "total": len(results),
+        "mean_point_change": mean([row["point_change"] for row in matched]),
+        "mean_lift_change": mean([row["lift_change"] for row in matched]),
+        "regressed_cases": [key for key, row in results.items() if row.get("regressions")],
+        "cases": results,
+    }
+
+
+def read_run(bank, folder):
+    return load(bank), load(folder / "records.json"), read_review(folder)
+
+
 def run(args):
     if args.command == "prepare":
         return prepare(load(args.bank), args.role_dir, args.out)
+    if args.command == "compare":
+        return compare(read_run(args.baseline_bank or args.bank, args.baseline),
+                       read_run(args.bank, args.candidate))
     bank, folder = load(args.bank), args.folder
     records = load(folder / "records.json")
     if args.command == "blind":
@@ -313,6 +374,11 @@ def main():
         sub = commands.add_parser(name)
         sub.add_argument("bank", type=Path)
         sub.add_argument("folder", type=Path)
+    diff = commands.add_parser("compare", help="Compare reviewed runs of one specialist")
+    diff.add_argument("bank", type=Path)
+    diff.add_argument("baseline", type=Path)
+    diff.add_argument("candidate", type=Path)
+    diff.add_argument("--baseline-bank", type=Path)
     try:
         report = run(parser.parse_args())
     except Invalid as exc:
