@@ -38,7 +38,7 @@ Activate the environment and run `agent-workshop --version`. See the [setup guid
 - [Record and undo a correction](docs/guides/review-cycle.md) · [Panel, race and squad](docs/concepts/README.md#how-teams-work)
 - [Review a delegated patch](docs/reference/operations.md#delegation) · [Project notes](docs/reference/operations.md#memory) · [Scheduled branch checks](docs/reference/operations.md#jobs)
 - [Build the plugins](docs/guides/client-bundle.md) · [Codex](docs/clients/codex.md) · [Antigravity](docs/clients/antigravity.md) · [DeepSeek Harness](docs/clients/dsh.md)
-- [CLI and MCP reference](docs/reference/operations.md) · [Architecture (中文)](docs/architecture.md) · [Roadmap](docs/ROADMAP.md) · [Contributing](CONTRIBUTING.md)
+- [CLI and MCP reference](docs/reference/operations.md) · [Architecture (中文)](docs/architecture.md) · [Roadmap](docs/ROADMAP.md) · [Offline token checks (中文)](docs/guides/token-budget.md) · [Contributing](CONTRIBUTING.md)
 
 Role definitions and routing history live on your machine. Your client and workers may send task content to a provider and incur charges. Git worktrees separate edits but do not restrict which files a worker can read. See [Security and data handling](SECURITY.md).
 

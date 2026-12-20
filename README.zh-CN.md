@@ -40,7 +40,7 @@ uv pip install .
 - [创建专员，记录或撤销一条规则](docs/getting-started/zh-CN.md) · [编队的三种用法](docs/architecture.md#专员评审规则和编队)
 - [检查委派任务改了哪些文件](skills/collab-delegation/SKILL.md) · [项目记忆](skills/layered-memory/SKILL.md) · [定时检查分支](skills/scheduled-jobs/SKILL.md)
 - [构建插件](docs/guides/client-bundle.md) · [Codex](docs/clients/codex.md) · [Antigravity](docs/clients/antigravity.md) · [DeepSeek Harness](docs/clients/dsh.md)
-- [架构与接口](docs/architecture.md) · [命令参考](docs/reference/operations.md) · [后续计划](docs/ROADMAP.md) · [参与贡献](CONTRIBUTING.md)
+- [架构与接口](docs/architecture.md) · [命令参考](docs/reference/operations.md) · [后续计划](docs/ROADMAP.md) · [离线 token 检查](docs/guides/token-budget.md) · [参与贡献](CONTRIBUTING.md)
 
 专员定义和路由历史保存在本机。运行编队时，客户端或执行后端可能把任务内容发给模型服务商，并产生费用。独立 Git 工作树用来隔开改动，不能限制进程读取其他文件。详见[数据和权限说明](SECURITY.md)。
 
