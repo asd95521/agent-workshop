@@ -48,6 +48,30 @@ The check compares the standard bundle with the checkout and verifies registrati
 
 On Windows add `--processes` to count observed Python MCP servers for Codex and Antigravity under sibling bundle directories. `other_bundle` means a different bundle is still running. Save work and restart that client. `unknown` means the check could not identify an active server. A matching path cannot prove which code an existing process has loaded. Confirm the MCP version in a fresh session. Exit status 2 means one or more requested checks failed or were inconclusive.
 
+## Switch both clients or roll back
+
+Use the trusted target checkout. Build the new bundle in a separate directory using the same uv and Python paths. Keep the current bundle and both Codex caches in place. These steps cover the standard two-plugin layout above, default user profiles and existing registrations. A different Antigravity file layout or a custom runtime needs manual review.
+
+1. Save your work, close the two clients and back up their profiles. Run the preview. It does not write to either profile.
+2. Check the two versions and changed files. Save the **rollback_id** locally with the original bundle. Approve only this preview by passing its **plan_id** to the same command.
+3. Verify both clients with the status check above and open fresh sessions.
+
+```sh
+uv run --managed-python --no-project --python 3.13 python -I -B scripts/switch_client_bundle.py --current ../old --target ../new
+uv run --managed-python --no-project --python 3.13 python -I -B scripts/switch_client_bundle.py --current ../old --target ../new --apply PLAN_ID
+```
+
+For rollback, exchange the two paths and supply the original rollback ID. Review the reverse preview and use its **new** plan ID.
+
+```sh
+uv run --managed-python --no-project --python 3.13 python -I -B scripts/switch_client_bundle.py --current ../new --target ../old --rollback SAVED_ROLLBACK_ID
+uv run --managed-python --no-project --python 3.13 python -I -B scripts/switch_client_bundle.py --current ../new --target ../old --rollback SAVED_ROLLBACK_ID --apply REVERSE_PLAN_ID
+```
+
+The script verifies managed files against the current bundle, stages or reuses a versioned Codex cache, replaces managed Antigravity files and updates only the Codex marketplace path. It leaves shortcuts, roles, lessons, approval settings and running processes alone. IDs bind the preview to local content. Only use bundles you trust.
+
+A handled failure attempts to undo each replacement while preserving edits made in the meantime. An unused versioned cache can remain. A crash, power loss or an incomplete recovery may require restoring the profile backup. Review conflicts before retrying.
+
 ## Verify
 
 Start a fresh client session. Confirm the plugin ID `agent-workshop`, display name **Agent Workshop** and version `1.0.5`. Ask to open **Agent Workshop Studio** on the absolute path of the same project in each client. Check that the roles and teams match the project.

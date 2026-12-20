@@ -8,6 +8,8 @@ This file describes the source tree. Version numbers identify the code and plugi
 
 - Check a pinned, physical user skill root behind a local junction. Retain the link restrictions for nested paths, other directories and write operations.
 - Resolve skill folder aliases by a unique name in bounded SKILL.md front matter. Report collisions and identify name matches in Studio.
+- Check both local installations against the bundle and source. Optionally detect older Windows client processes still using another bundle.
+- Preview, confirm and reverse local upgrades while preserving user shortcuts and rejecting changes to managed files.
 
 ## 1.0.4
 
