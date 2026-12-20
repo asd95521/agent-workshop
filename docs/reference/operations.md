@@ -65,7 +65,7 @@ The following is a suggested host instruction for an interactive client. Replace
 
 A proposed target must match by type and name within the first five local candidates and pass ambiguity and suppression checks. Without an intent tag, diagnostic clients receive the rule ranking. A rule hit alone is not an assistant recommendation.
 
-Use `activate` only on explicit request. The same client ID, project root and session handle are needed for `status` and `deactivate`. Respect `active_sticky=true` and `suppressed=true`. Use `status` to read current role instructions. No routing action runs a team.
+Use `activate` only on explicit request. The same client ID, project root and session handle are needed for `status` and `deactivate`. Respect `active_sticky=true` and `suppressed=true`. Reuse the complete context on ordinary follow-ups within that conversation. Use `status` with `include_context=false` only to inspect the saved reference. Membership reflects activation time. If the definition, lessons, task or retrieval terms change, or instructions were lost during compaction, request `status` with `include_context=true` (default) and the relevant `query` and `tags`. Do not substitute stale instructions on failure or reuse them across different roots or conversations. No routing action runs a team.
 
 Open **总览 → 路由历史 → 查看记录** to inspect up to 100 successful routing calls scoped to a project and user definition directory. The preview form uses `studio_overview_action(operation="route_preview")`. It checks the rules without reading the active session or writing a history entry. History is loaded on demand using `operation="route_history"`.
 

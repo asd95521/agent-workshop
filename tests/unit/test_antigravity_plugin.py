@@ -142,7 +142,8 @@ class AntigravityPluginTests(unittest.TestCase):
             with self.subTest(path=path.name):
                 for marker in (
                     'role_session(action="activate"', 'action="status"', 'action="deactivate"',
-                    "client_id", "session_handle", "每轮", "显式退出", "停止",
+                    "client_id", "session_handle", "普通追问", "压缩恢复", "显式退出", "停止",
+                    "include_context=false", "include_context=true", "定义或经验更新",
                     "直接记录", "明确纠错", "目标角色", 'role_learn(action="record"',
                     "trigger", "rule", "reason", "禁止编造", "回复末尾", "撤销 #", 'action="undo"',
                     "候选审批", "返工", "role_evolve", "promote", "secret_guard",
@@ -150,6 +151,7 @@ class AntigravityPluginTests(unittest.TestCase):
                     "expected_source_hash", "expected_plan_hash", "confirm_overwrite",
                 ):
                     self.assertIn(marker, text)
+                self.assertNotRegex(text, r"每轮[^。\n]*status")
 
     def test_activation_protocol_in_rules_skill_and_client_guides(self) -> None:
         for path in (PLUGIN_DIR / "rules" / "AGENTS.md", ROLES_SKILL,

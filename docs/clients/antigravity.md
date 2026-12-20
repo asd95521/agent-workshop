@@ -107,7 +107,7 @@
 | `activated=true` | 仅在实际新激活时，在回复第一行原样输出 `notice_banner`。 |
 | 仅建议或无匹配 | 仅推荐时说明理由，继续处理原任务，不主动询问。 |
 
-1. 用户点名、确认建议或要求切换后，用 `role_session(action="activate", target_type="role", name=..., client_id=..., session_handle=...)` 激活专员，小队用 `target_type="team"`。激活后每轮用同一客户端、项目和对话句柄调用 `status` 恢复上下文，明确要求退出时调用 `deactivate`。普通句子中的“停止”不触发退出。需要运行编队时另调 `team_run`。
+1. 用户点名、确认建议或要求切换后，用 `role_session(action="activate", target_type="role", name=..., client_id=..., session_handle=...)` 激活专员，小队用 `target_type="team"`。同一会话的普通追问沿用已加载的完整上下文，不重复调用 `route`、`activate` 或 `status`。需要核对引用时，沿用原 `client_id`、`project_root` 和 `session_handle`，用 `role_session(action="status", include_context=false, ...)`。压缩恢复后缺少指令、定义或经验更新、任务或检索条件变化时，用 `status` 配合 `include_context=true` 及相应 `query`、`tags` 刷新。引用不能代替指令。明确要求退出时调用 `deactivate`。普通句子中的“停止”不触发退出。需要运行编队时另调 `team_run`。
 2. 先确认用户在纠正哪位专员。只有用户说清了适用场景、正确做法和原因，才能用 `role_learn(action="record", role_name=..., trigger=..., rule=..., reason=...)`，在回复末尾附上成功回执中的 `notice`。收到“撤销 #L012”时按原角色及编号调用 `undo`。不要猜测原因。如果用户没给原因，或只是要求重做，用 `role_evolve` 提交候选规则，等用户审核。
 3. 在 **专员 → 预览整理结果** 核对保留、合并、移除、冲突与未命中条目。聊天中用 `role_learn` 的 `consolidate_preview` 获取同一预览。用户确认后用 `consolidate_apply` 回传 `expected_source_hash` 和 `expected_plan_hash`。冲突则重新预览并确认。成功后可用 `rollback` 恢复快照，Studio 对应“回滚上次整理”（`rollback_lessons`）。若有新增经验，需再次确认覆盖并携带最新 `expected_current_hash` 和 `confirm_overwrite=true`。
 4. 手工保存 `LESSONS.md` 遇到冲突时，本次提交的全部修改都未写入。对照上方草稿和磁盘变化，在「合并结果」中手动合并。点击「采用合并结果，返回编辑」，核对后再点「保存修改」。旧服务未提供版本时经验正文只读，其他字段仍可保存。

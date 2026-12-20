@@ -32,7 +32,8 @@ codex mcp list
 > 首轮或切换任务时仅调用一次 `role_session(action="route", auto_activate=false, client_id=..., session_handle=..., project_root=..., query=..., paths=..., tags=[...], include_context=false)`。同一任务的普通追问不重复路由。`query` 逐字使用本轮用户原话，不摘要、不改写、不补词。沿用稳定会话标识。`role_session` 和 `studio_open` 必须显式传当前项目根目录的绝对路径 `project_root`，不得用 `.` 或插件目录。`paths` 只传本轮明确相关的项目相对路径。当前对话主模型自行判断，不额外调用模型。只传一个路由标签，确需专员或编队时用 `route:role:<name>` 或 `route:team:<name>`，仅提及、明确排除、不确定、无需时分别用 `route:mention`、`route:excluded`、`route:uncertain`、`route:none`。引用、排版、通用后缀或同名词不足以推荐。显示一行 `route_summary`，仅在推荐时说明与任务相关的理由，不主动询问是否启动。失败或该调用却未调用时明确标注，不推断命中。自动激活已关闭，仅用户明确点名要求激活或主动确认后才手动激活。严禁自动执行 `team_run` 或 `collab_start`。
 >
 > - `active_sticky=true` 时沿用 `active_session`，不按新推荐切换。`suppressed=true` 时尊重本次对话的退出决定。
-> - 仅当 `auto_session` 实际新激活（`activated=true`）时，在回复第一行原样输出 `notice_banner`。后续每轮用同一客户端、项目和句柄调用 `status` 刷新上下文。
+> - 仅当 `auto_session` 实际新激活（`activated=true`）时，在回复第一行原样输出 `notice_banner`。
+> - 同一会话的普通追问沿用已加载的完整上下文，不重复调用 `route`、`activate` 或 `status`。需要核对引用时，沿用原 `client_id`、`project_root` 和 `session_handle`，用 `role_session(action="status", include_context=false, ...)`。压缩恢复后缺少指令、定义或经验更新、任务或检索条件变化时，用 `status` 配合 `include_context=true` 及相应 `query`、`tags` 刷新。引用不能代替指令。
 > - `suggest` 只显示推荐和理由，不主动询问。只有用户明确点名、确认建议或要求切换才用 `activate`。用户明确退出时用 `deactivate`，同一对话不再拉起该目标，直到用户再次点名激活。禁止绕过路由抢占会话或自动启动 `team_run`、`collab_start`。
 
 ### 配置匹配条件

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_workshop.core.config import ConfigError, _trusted_projects, load_config
-from agent_workshop.core.locking import FileLock, atomic_write_text
+from agent_workshop.core.locking import FileLock, atomic_write_text, retry_windows_sharing_error
 from agent_workshop.core.paths import PathSecurityError, normalize_rel_path
 from agent_workshop.roles import RolesError
 from agent_workshop.roles.registry import (
@@ -295,15 +295,20 @@ def _identity(
     }, Path(state_dir).expanduser().absolute()
 
 
-@contextmanager
-def _session_file(
-    root: Path, key: str, *, create: bool = False, check_suppression: bool = False,
-) -> Iterator[Path | None]:
+def _session_paths(root: Path, key: str) -> tuple[Path, Path, Path]:
     _managed_path(root.parent, root)
     directory = _managed_path(root, root / "sessions")
     lock = _managed_path(root, directory / f"{key}.lock")
     path = _managed_path(root, directory / f"{key}.json")
     suppressed = _managed_path(root, path.with_suffix(".suppressed"))
+    return path, lock, suppressed
+
+
+@contextmanager
+def _session_file(
+    root: Path, key: str, *, create: bool = False, check_suppression: bool = False,
+) -> Iterator[Path | None]:
+    path, lock, suppressed = _session_paths(root, key)
     # A lookup for an inactive conversation should leave no files behind.
     if not create and not path.exists() and not (check_suppression and suppressed.exists()):
         yield None
@@ -386,7 +391,11 @@ def activate_session(
 
 def _read_session(path: Path, identity: dict[str, str]) -> dict[str, Any]:
     try:
-        saved = json.loads(_read_text(path))
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise
+    except OSError as exc:
+        raise RolesError(f"Failed to read {path}: {exc}") from exc
     except ValueError as exc:
         raise RolesError(f"Invalid session JSON: {path}") from exc
     fields = {"target_type", "name", "scope", "members", "activated_at", "updated_at"}
@@ -409,12 +418,27 @@ def get_active_session(
     user_root: Path | None = None, state_dir: Path | None = None,
     include_context: bool = True, query: str = "", tags: Sequence[str] = (),
 ) -> dict[str, Any] | None:
-    """Read the saved reference and refresh the target from its original scope."""
+    """Read an atomic snapshot, refreshing the original definition only for live context."""
     identity, root = _identity(client_id, project_root, session_handle, state_dir)
+    if not include_context:
+        # Writers publish a complete reference with os.replace. A snapshot may see
+        # either side of a concurrent switch or exit, never a partial render.
+        try:
+            path, _, _ = _session_paths(root, identity["session_key"])
+            return {"active": True, **_read_session(path, identity)}
+        except FileNotFoundError:
+            return None
+        except RolesError as exc:
+            # On Windows a file being replaced may resolve to a pending-delete
+            # path. Discard that result and repeat all checks under the normal lock.
+            if os.name != "nt" or not isinstance(exc.__cause__, (PathSecurityError, PermissionError)):
+                raise
     with _session_file(root, identity["session_key"]) as path:
         if path is None:
             return None
         saved = _read_session(path, identity)
+    if not include_context:
+        return {"active": True, **saved}
     reference, context = _resolve_target(
         saved["target_type"], saved["name"], scope=saved["scope"],
         project_root=Path(identity["project_root"]), user_root=user_root, state_dir=root,
@@ -444,7 +468,7 @@ def deactivate_session(
                 markers = _suppressed_targets(suppressed)
                 markers[_target(saved)] = marker
                 _save_suppression(suppressed, markers)
-            path.unlink()
+            retry_windows_sharing_error(path.unlink)
     return {"active": False, "deactivated": path is not None, "session_key": key}
 
 

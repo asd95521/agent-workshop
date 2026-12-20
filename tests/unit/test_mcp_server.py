@@ -1291,7 +1291,8 @@ class MCPToolTests(unittest.TestCase):
                     with self.subTest(kind=kind, surface=surface):
                         for marker in (
                             'role_session(action="activate"', f'target_type="{kind}"', f'name="{name}"',
-                            "client_id", "session_handle", "常驻", "每轮", 'action="status"',
+                            "client_id", "session_handle", "常驻", "普通追问", 'action="status"',
+                            "include_context=false", "include_context=true", "压缩恢复", "定义或经验更新",
                             "显式退出", 'action="deactivate"', 'role_learn(action="record"',
                             "trigger", "rule", "reason", "role_evolve", "撤销",
                             "role_load", "collab_start" if kind == "role" else "team_run",

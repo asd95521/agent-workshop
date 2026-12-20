@@ -438,8 +438,10 @@ def _resident_instructions(
         f"{routing}"
         f'1. 用户明确要求激活时调用 `role_session(action="activate", target_type="{target_type}", name="{name}", '
         "client_id=..., session_handle=..., project_root=...)`，使用当前客户端和本次对话的稳定标识。\n"
-        '2. 所有会话操作都传同一项目根目录的绝对路径。每轮复用这两个标识，用 `role_session(action="status", ...)` 恢复最新上下文，'
-        '持续跟进直至用户显式退出，再调用 `role_session(action="deactivate", ...)`。普通句中出现“停止”不退出。\n'
+        '2. 沿用同一客户端、项目绝对路径和对话句柄。普通追问复用完整上下文，不重复激活或查询。'
+        '只查引用用 `role_session(action="status", include_context=false, ...)`。压缩恢复后缺少指令、定义或经验更新、'
+        '任务或检索条件变化时，用 `status` 配合 `include_context=true` 和相应 `query`、`tags` 刷新。'
+        '仅在用户显式退出时调用 `role_session(action="deactivate", ...)`。普通句中出现“停止”不退出。\n'
         f"3. {execution}\n"
         '4. 仅在用户明确纠错、目标专员唯一且前提、口径、原因齐全时，调用 `role_learn(action="record", '
         'role_name=..., trigger=..., rule=..., reason=...)`。禁止编造原因。成功后在回复末尾附一行含撤销口令的 '

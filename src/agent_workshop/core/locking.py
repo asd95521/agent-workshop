@@ -6,6 +6,7 @@ import os
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import ClassVar
 
@@ -151,6 +152,18 @@ class FileLock:
         self.release()
 
 
+def retry_windows_sharing_error(operation: Callable[[], None]) -> None:
+    """A concurrent reader can briefly prevent replacement or removal on Windows."""
+    for delay in (0.05, 0.1, 0.2, 0.3, 0.5, None):
+        try:
+            operation()
+            return
+        except PermissionError as exc:
+            if delay is None or os.name != "nt" or getattr(exc, "winerror", None) not in (5, 32):
+                raise
+            time.sleep(delay)
+
+
 def atomic_write_text(
     path: str | Path,
     content: str,
@@ -172,18 +185,7 @@ def atomic_write_text(
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        for delay in (0.05, 0.1, 0.2, 0.3, 0.5, None):
-            try:
-                os.replace(tmp_path, target)
-                break
-            except PermissionError as exc:
-                if (
-                    delay is None
-                    or os.name != "nt"
-                    or getattr(exc, "winerror", None) not in (5, 32)
-                ):
-                    raise
-                time.sleep(delay)
+        retry_windows_sharing_error(lambda: os.replace(tmp_path, target))
     except Exception:
         try:
             tmp_path.unlink(missing_ok=True)

@@ -15,6 +15,7 @@ from pathlib import Path
 
 from agent_workshop import __version__
 from agent_workshop.core.git_ops import run_git
+from agent_workshop.core.locking import FileLock
 from agent_workshop.memory.init_cmd import init_memory_store
 
 
@@ -171,6 +172,13 @@ class MCPStdioE2ETests(unittest.TestCase):
                                               "target_type": "role", "name": "reader"})
                 path = state / "sessions" / (first["session_key"] + ".json")
                 original = path.read_bytes()
+                # Read the last committed reference even while a different process
+                # holds the writer lock. The server must still accept the next frame.
+                with FileLock(path.with_suffix(".lock")):
+                    snapshot = tool("role_session", {
+                        **session, "action": "status", "include_context": False,
+                    })
+                self.assertEqual(snapshot, {"active": True, **json.loads(original)})
                 for query, paths, recommended in (
                     (route["query"], route["paths"], "reader"), ("review docs", ["doc.md"], "writer"),
                 ):

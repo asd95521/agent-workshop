@@ -14,9 +14,12 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Barrier
-from unittest.mock import patch
+from unittest.mock import DEFAULT, Mock, patch
 
 from agent_workshop import roles
+from agent_workshop.core import locking
+from agent_workshop.core.paths import PathSecurityError
+from agent_workshop.roles import session as role_session
 from agent_workshop.cli import main as cli_main
 from agent_workshop.roles import (
     RolesError,
@@ -331,6 +334,88 @@ class RoleSessionTests(unittest.TestCase):
         self.assertEqual(queried["members_context"][1]["lesson_ids"], ["L002", "L001"])
         self.assertEqual(path.read_text(encoding="utf-8"), raw)
 
+    def test_exit_retries_when_a_windows_reference_reader_holds_the_file(self) -> None:
+        active = activate_session("role", "review", **self.identity)
+        path = self.sessions / (active["session_key"] + ".json")
+        busy = PermissionError("sharing violation")
+        busy.winerror = 32
+
+        def simulate_windows_reader(remove):
+            # Keep file locking native to the test platform.
+            with patch.object(locking, "os", wraps=os) as win_os:
+                win_os.name = "nt"
+                operation = Mock(wraps=remove, side_effect=[busy, DEFAULT])
+                locking.retry_windows_sharing_error(operation)
+                self.assertEqual(operation.call_count, 2)
+
+        with (
+            patch("agent_workshop.roles.session.retry_windows_sharing_error", simulate_windows_reader),
+            patch.object(locking.time, "sleep") as sleep,
+        ):
+            self.assertTrue(deactivate_session(**self.identity)["deactivated"])
+            sleep.assert_called_once_with(0.05)
+        self.assertFalse(path.exists())
+        self.assertIsNone(get_active_session(include_context=False, **self.identity))
+        self.assertTrue(path.with_suffix(".suppressed").is_file())
+
+    def test_metadata_snapshot_skips_writer_lock_and_definition_reads(self) -> None:
+        create_team("panel", members=["review"], **self.roots)
+        active = activate_session("team", "panel", **self.identity)
+        path = self.sessions / (active["session_key"] + ".json")
+        original = path.read_bytes()
+        with patch("agent_workshop.roles.session.FileLock", side_effect=AssertionError("lock")), \
+             patch("agent_workshop.roles.session._resolve_target", side_effect=AssertionError("load")):
+            status = get_active_session(include_context=False, query="unused", **self.identity)
+        self.assertEqual(status, {"active": True, **json.loads(original)})
+        self.assertEqual(path.read_bytes(), original)
+        path.write_text(json.dumps({**json.loads(original), "client_id": "other"}), encoding="utf-8")
+        with self.assertRaisesRegex(RolesError, "mismatched"):
+            get_active_session(include_context=False, **self.identity)
+        path.unlink()
+        self.assertIsNone(get_active_session(include_context=False, **self.identity))
+
+    def test_windows_snapshot_discards_transient_resolution_and_revalidates(self) -> None:
+        active = activate_session("role", "review", **self.identity)
+        paths = role_session._session_paths(self.state, active["session_key"])
+        transient = RolesError("pending delete")
+        transient.__cause__ = PathSecurityError("path changed during resolution")
+        with (
+            patch.object(role_session, "os", wraps=os) as platform,
+            patch.object(role_session, "_session_paths") as resolve,
+            patch.object(role_session, "_resolve_target", side_effect=AssertionError("definition read")),
+        ):
+            platform.name = "nt"
+            resolve.side_effect = [transient, paths]
+            ref = get_active_session(include_context=False, **self.identity)
+            self.assertEqual(ref, {"active": True, **json.loads(paths[0].read_bytes())})
+            self.assertEqual(resolve.call_count, 2)
+            resolve.side_effect = transient
+            with self.assertRaises(RolesError):
+                get_active_session(include_context=False, **self.identity)
+
+    def test_reference_is_not_a_cached_prompt_or_a_fallback_for_a_missing_definition(self) -> None:
+        create_role("writer", role_md="Original", **self.roots)
+        create_team("panel", members=["review"], team_md="First charter", **self.roots)
+        receipt = activate_session("team", "panel", **self.identity)
+        roles.update_team("panel", members=["writer", "review"], team_md="Revised charter", **self.roots)
+        update_role("writer", role_md="Current", **self.roots)
+        reference = get_active_session(include_context=False, **self.identity)
+        self.assertEqual(reference["members"], receipt["members"])
+        self.assertNotIn("team_md", reference)
+        self.assertNotIn("members_context", reference)
+        full = get_active_session(**self.identity)
+        self.assertEqual(full["members"], ["writer", "review"])
+        self.assertEqual(full["team_md"], "Revised charter")
+        self.assertIn("Current", full["members_context"][0]["prompt"])
+        self.assertIsNone(get_active_session(**{**self.identity, "client_id": "antigravity"},
+                                              include_context=False))
+        delete_team("panel", scope="project", **self.roots)
+        self.assertEqual(get_active_session(include_context=False, **self.identity), reference)
+        with self.assertRaises(RolesError):
+            get_active_session(include_context=True, **self.identity)
+        deactivate_session(**self.identity)
+        self.assertIsNone(get_active_session(include_context=False, **self.identity))
+
     def test_restart_uses_project_config_and_public_session_exports(self) -> None:
         (self.project / ".agent-workshop.toml").write_text(
             f"state_dir = {json.dumps(str(self.state))}\n", encoding="utf-8",
@@ -399,6 +484,8 @@ class RoleSessionTests(unittest.TestCase):
                     activate_session("role", "review", **identity)
                 with self.assertRaises(RolesError):
                     get_active_session(**identity)
+                with self.assertRaises(RolesError):
+                    get_active_session(**identity, include_context=False)
                 with self.assertRaises(RolesError):
                     deactivate_session(**identity)
                 with self.assertRaises(RolesError):

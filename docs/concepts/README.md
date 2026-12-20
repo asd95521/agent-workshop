@@ -20,7 +20,7 @@ Keep project-specific roles in `.agent-workshop/roles/`. Keep personal defaults 
 1. At the start of a new task, the host assistant decides whether a specialist would help. If configured, it sends one routing request containing the user's original wording, the selected intent and any relevant project-relative paths.
 2. The local matcher considers the workspace, keywords, description and file patterns. A client intent tag can narrow the choice. It cannot make a missing or explicit-only role eligible.
 3. The host displays the result. In this version **automatic activation is disabled**. A user can explicitly request an active role or team. The reference is specific to one client, project and conversation.
-4. The host refreshes active context on later turns. An explicit exit prevents the same target from being suggested again in that conversation until manually reactivated.
+4. Reuse loaded context for routine follow-ups. Refresh missing or changed instructions before continuing. An explicit exit prevents the same target from being suggested again in that conversation until manually reactivated.
 
 The host determines the intent. A CLI sample with a fixed tag tests the local behavior only. The host may also retain its own transcript. See [routing data](../../SECURITY.md#local-data) before using sensitive prompts.
 

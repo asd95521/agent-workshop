@@ -74,7 +74,9 @@ jobs = true
 | 资料索引 | `[[knowledge]]` 声明 `name`、`path`、`summary` 和可选的相对 `index_file`。项目目录使用项目内相对路径，用户级允许本机绝对路径。拒绝网络路径、链接和路径越界。上下文只带索引，隐藏本机绝对路径。 |
 | 动态经验 | `LESSONS.md` 可混排手写内容与 v1 经验块。`build_role_context()` 按预算优先保留核心经验，`core_lessons_limit` 默认 20 条。专题经验按 `query`、`tags` 召回。 |
 
-服务对 `client_id`、规范化项目根路径和 `session_handle` 的组合取哈希，按客户端、项目和对话隔离会话。持久状态只保存身份、目标与成员引用及时间戳。激活后每轮用同一组标识调用 `status`，默认重新生成上下文，纠错可在下一轮生效。
+服务对 `client_id`、规范化项目根路径和 `session_handle` 的组合取哈希，按客户端、项目和对话隔离会话。持久状态只保存身份、目标与成员引用及时间戳。同一会话的普通追问直接沿用已加载的上下文。跨会话恢复、压缩恢复或显式切换、退出前需要核实时，沿用原标识。`status(include_context=false)` 校验并读取原子写入的引用，通常不等写锁，不加载定义，成员列表反映激活时的快照。Windows 上若恰逢文件替换导致路径或读取异常，将重新核验路径并按常规加锁读取，核验失败即停止。默认的 `status(include_context=true)` 重新读取原作用域内的定义和最新经验。
+
+同一会话的普通追问沿用已加载的完整上下文，不重复调用 `route`、`activate` 或 `status`。需要核对引用时，沿用原 `client_id`、`project_root` 和 `session_handle`，用 `role_session(action="status", include_context=false, ...)`。压缩恢复后缺少指令、定义或经验更新、任务或检索条件变化时，用 `status` 配合 `include_context=true` 及相应 `query`、`tags` 刷新。引用不能代替指令。项目、用户根或会话标识变化时禁止跨范围复用。若引用失效或重新加载失败，停止沿用旧指令。服务不会主动推送外部文件改动。需要最新内容时显式刷新。
 
 ### 推荐与手动激活
 
