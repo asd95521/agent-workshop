@@ -311,7 +311,7 @@ def register_role_subcommands(subparsers: argparse._SubParsersAction) -> None:
                             "route:uncertain, route:role:<name> or route:team:<name>.")
     route.add_argument("--path", action="append", dest="paths", default=[])
     route.add_argument("--auto-activate", action="store_true",
-                       help="Compatibility flag. Automatic activation is paused in 1.0.2.")
+                       help="Compatibility flag. Automatic activation is paused in 1.0.4.")
     route.add_argument("--no-context", action="store_false", dest="include_context", default=True)
     for command in (activate, active, deactivate, route):
         command.add_argument("--client", dest="client_id", required=True)

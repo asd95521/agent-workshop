@@ -366,7 +366,8 @@ TOOL_DEFINITIONS = [
         "route:mention, route:excluded or route:uncertain. Show route_summary, never ask to "
         "start. Automatic activation is paused. Send only the fields for the chosen action. "
         "For activate, omit include_context and auto_activate. Reuse complete context on follow-ups. "
-        "Use status for missing or changed instructions, include_context=false for references only. "
+        "If context_deferred or instructions are missing or changed, get full status with the relevant "
+        "query and tags. Use include_context=false only to check references. "
         "For deactivate, send only the session identifiers and roots.",
         {
             "action": {"type": "string", "enum": list(ROLE_SESSION_ACTIONS)},
@@ -457,6 +458,7 @@ TOOL_DEFINITIONS = [
         meta={
             "ui": {"resourceUri": STUDIO_APP_URI, "visibility": ["model", "app"]},
             "ui/resourceUri": STUDIO_APP_URI,
+            "openai/ui": {"entrypoints": [{"type": "global"}]},
             "com.google.antigravity/ui": {"entrypoints": [
                 {"type": "aux_pane", "title": "Agent Workshop"},
                 {"type": "global", "title": "Agent Workshop"},

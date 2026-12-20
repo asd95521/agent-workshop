@@ -21,14 +21,14 @@
 
 ### 常驻协作与显式退出
 
-`role.toml` 和 `team.toml` 可选配 `[activation]`。默认 `explicit` 仅响应点名，`suggest` 只显示推荐和理由，不主动询问，`auto_session` 在 1.0.2 仅试测，服务端暂停自动激活。用 `workspaces` 限定工作区，`file_globs` 匹配项目相对路径，`when` 描述适用任务，`priority` 调整候选优先级。
+`role.toml` 和 `team.toml` 可选配 `[activation]`。默认 `explicit` 仅响应点名，`suggest` 只显示推荐和理由，不主动询问，`auto_session` 在 1.0.4 仅试测，服务端暂停自动激活。用 `workspaces` 限定工作区，`file_globs` 匹配项目相对路径，`when` 描述适用任务，`priority` 调整候选优先级。
 
 项目级自动激活须由用户在 Agent Workshop 全局 `config.toml` 的 `[roles].trusted_auto_activation_projects` 中显式列出项目根目录绝对路径。禁止项目自行授权。未授权的项目定义和含项目成员的用户编队最多只能 `suggest`。
 
-1. **首轮探测。** Codex CLI 自 0.176.0 起默认在初始技能列表省略 `description`。双端在启用 `roles` 的交互对话首轮或上下文不明时，主动调用 `role_session(action="route")` 并遵循返回结果。定时值守 Sidecar 不走此流程。
+1. **首轮探测。** Codex CLI 自 0.176.0 起默认在初始技能列表省略 `description`。双端在启用 `roles` 的交互对话首轮或切换任务时，主动调用 `role_session(action="route")` 并遵循返回结果。定时值守 Sidecar 不走此流程。
 2. 首轮或切换任务时仅调用一次 `role_session(action="route", auto_activate=false, client_id=..., session_handle=..., project_root=..., query=..., paths=..., tags=[...], include_context=false)`。同一任务的普通追问不重复路由。`query` 逐字使用本轮用户原话，不摘要、不改写、不补词。沿用稳定会话标识。`role_session` 和 `studio_open` 必须显式传当前项目根目录的绝对路径 `project_root`，不得用 `.` 或插件目录。`paths` 只传本轮明确相关的项目相对路径。当前对话主模型自行判断，不额外调用模型。只传一个路由标签，确需专员或编队时用 `route:role:<name>` 或 `route:team:<name>`，仅提及、明确排除、不确定、无需时分别用 `route:mention`、`route:excluded`、`route:uncertain`、`route:none`。引用、排版、通用后缀或同名词不足以推荐。显示一行 `route_summary`，仅在推荐时说明与任务相关的理由，不主动询问是否启动。失败或该调用却未调用时明确标注，不推断命中。自动激活已关闭，仅用户明确点名要求激活或主动确认后才手动激活。严禁自动执行 `team_run` 或 `collab_start`。
 3. `active_sticky=true` 时沿用当前 `active_session`，不静默切换。`suppressed=true` 时不再拉起已退出的目标。兼容旧版时仅当 `activated=true` 且横幅非空，在回复第一行原样输出 `notice_banner`。其余情况只显示路由状态。
-4. **点名与跟进。** 用户明确点名、确认建议或主动切换时，才调用 `role_session(action="activate", target_type="role", name=..., client_id=..., session_handle=...)`。小队用 `target_type="team"`。同一会话的普通追问沿用已加载的完整上下文，不重复调用 `route`、`activate` 或 `status`。需要核对引用时，沿用原 `client_id`、`project_root` 和 `session_handle`，用 `role_session(action="status", include_context=false, ...)`。压缩恢复后缺少指令、定义或经验更新、任务或检索条件变化时，用 `status` 配合 `include_context=true` 及相应 `query`、`tags` 刷新。引用不能代替指令。遵守 `ROLE.md`，按需使用 `skills`、`knowledge` 和 `LESSONS.md`。
+4. **点名与跟进。** 用户明确点名、确认建议或主动切换时，才调用 `role_session(action="activate", target_type="role", name=..., client_id=..., session_handle=...)`。小队用 `target_type="team"`。同一会话的普通追问沿用已加载的完整上下文，不重复调用 `route`、`activate` 或 `status`。需要核对引用时，沿用原 `client_id`、`project_root` 和 `session_handle`，用 `role_session(action="status", include_context=false, ...)`。若 `context_deferred=true`、压缩恢复后缺少指令、定义或经验更新、任务或检索条件变化时，用 `status` 配合 `include_context=true` 及相应 `query`、`tags` 刷新。引用不能代替指令。遵守 `ROLE.md`，按需使用 `skills`、`knowledge` 和 `LESSONS.md`。
 5. **显式退出。** 只有用户明确要求“退出该小队”“停止常驻”等才调用 `role_session(action="deactivate", ...)`。本次对话抑制该目标反复拉起，直到用户再次显式点名并调用 `activate`。普通句“停止扫描后继续审阅”、引用或否定句中出现“停止”都不退出。有歧义先澄清。
 
 ### 直接记录与候选审批

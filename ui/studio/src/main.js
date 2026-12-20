@@ -1,6 +1,6 @@
 import { App, applyDocumentTheme, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps";
 
-const app = new App({ name: "Agent Workshop Studio", version: "1.0.2" }, {});
+const app = new App({ name: "Agent Workshop Studio", version: "1.0.4" }, {});
 const byId = (id) => document.getElementById(id);
 const field = (form, name) => form.elements.namedItem(name);
 const splitLines = (value) => value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);

@@ -47,7 +47,8 @@ class TokenBudgetTests(unittest.TestCase):
             self.assertGreater(row["bytes"], 0)
             self.assertGreater(row["reference_tokens"], 0)
         self.assertLess(rows["reference"]["bytes"], rows["full"]["bytes"])
-        self.assertEqual(report["content_sha256"]["team"], report["content_sha256"]["full"])
+        self.assertLess(rows["team"]["bytes"], rows["full"]["bytes"])
+        self.assertNotEqual(report["content_sha256"]["team"], report["content_sha256"]["full"])
 
     def test_smaller_payload_cannot_hide_a_lost_instruction(self):
         measured = {"measurements": {"role": {"bytes": 8, "tokens": 2, "text_sha256": "text"}},

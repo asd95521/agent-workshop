@@ -139,7 +139,9 @@ def measure(root: Path, counter=None):
     ref = session("reference", "status", include_context=False)
     full = session("full", "status", tags=["draft"])
     if ("members_context" in ref or "team_md" in ref or ref["members"] != full["members"]
-            or team["team_md"] != full["team_md"] or team["members_context"] != full["members_context"]):
+            or not team.get("context_deferred") or "members_context" in team or "team_md" in team
+            or team["members"] != full["members"] or team["session_key"] != full["session_key"]
+            or full["team_md"] != "独立检查，保留不同意见。"):
         raise ValueError("inconsistent session context")
     if full["members"] != ["mesh", "units", "review"] or len(full["members_context"]) != 3:
         raise ValueError("missing team member")

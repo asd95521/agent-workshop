@@ -45,7 +45,7 @@ For `role_session`, send `action`, `client_id`, `session_handle` and the absolut
 
 The local matcher and the host assistant share responsibility. The assistant reads the original request and proposes an intent. [`route_session`](../../src/agent_workshop/roles/session.py) checks local evidence, respects existing sessions and produces the receipt.
 
-| `[activation]` mode | Behavior in 1.0.2 |
+| `[activation]` mode | Behavior in 1.0.4 |
 | --- | --- |
 | `explicit` | Default. Only manual selection. |
 | `suggest` | Eligible for a recommendation after the host and local rules agree. |
@@ -65,9 +65,9 @@ The following is a suggested host instruction for an interactive client. Replace
 | `route:uncertain` | The appropriate target is unclear. |
 | `route:role:<name>` or `route:team:<name>` | Propose one specific target. |
 
-A proposed target must match by type and name within the first five local candidates and pass ambiguity and suppression checks. Without an intent tag, diagnostic clients receive the rule ranking. A rule hit alone is not an assistant recommendation.
+A name in the original request, corroborated by the matching target tag, can select a visible definition even in `explicit` mode. Workspace restrictions and prior exits still apply. Otherwise the target must match by type and name within the first five local candidates and pass ambiguity and suppression checks. Without an intent tag, diagnostic clients receive the rule ranking. A rule hit alone is not an assistant recommendation.
 
-Use `activate` only on explicit request. The same client ID, project root and session handle are needed for `status` and `deactivate`. Respect `active_sticky=true` and `suppressed=true`. Reuse the complete context on ordinary follow-ups within that conversation. Use `status` with `include_context=false` only to inspect the saved reference. Membership reflects activation time. If the definition, lessons, task or retrieval terms change, or instructions were lost during compaction, request `status` with `include_context=true` (default) and the relevant `query` and `tags`. Do not substitute stale instructions on failure or reuse them across different roots or conversations. No routing action runs a team.
+Use `activate` only on explicit request. The same client ID, project root and session handle are needed for `status` and `deactivate`. Respect `active_sticky=true` and `suppressed=true`. For an activation larger than 8 KiB (measured before compacting the Unicode JSON with two-space indentation), `context_deferred=true` indicates that the charter and instructions must be retrieved together with `status`, `include_context=true` and the original query and tags before relying on them. Reuse the complete context on ordinary follow-ups within that conversation. Use `status` with `include_context=false` only to inspect the saved reference. Membership reflects activation time. If the definition, lessons, task or retrieval terms change, or instructions were lost during compaction, request `status` with `include_context=true` (default) and the relevant `query` and `tags`. Do not substitute stale instructions on failure or reuse them across different roots or conversations. No routing action runs a team.
 
 Open **总览 → 路由历史 → 查看记录** to inspect up to 100 successful routing calls scoped to a project and user definition directory. The preview form uses `studio_overview_action(operation="route_preview")`. It checks the rules without reading the active session or writing a history entry. History is loaded on demand using `operation="route_history"`.
 

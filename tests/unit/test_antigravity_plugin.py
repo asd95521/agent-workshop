@@ -143,7 +143,7 @@ class AntigravityPluginTests(unittest.TestCase):
                 for marker in (
                     'role_session(action="activate"', 'action="status"', 'action="deactivate"',
                     "client_id", "session_handle", "普通追问", "压缩恢复", "显式退出", "停止",
-                    "include_context=false", "include_context=true", "定义或经验更新",
+                    "include_context=false", "include_context=true", "定义或经验更新", "context_deferred",
                     "直接记录", "明确纠错", "目标角色", 'role_learn(action="record"',
                     "trigger", "rule", "reason", "禁止编造", "回复末尾", "撤销 #", 'action="undo"',
                     "候选审批", "返工", "role_evolve", "promote", "secret_guard",

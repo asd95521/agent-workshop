@@ -1,6 +1,6 @@
 {
   "name": "agent-workshop",
-  "version": "1.0.2",
+  "version": "1.0.4",
   "description": "在 Studio 里为项目配置评审专员，查看推荐理由和分支检查报告。",
   "author": {
     "name": "Agent Workshop contributors"

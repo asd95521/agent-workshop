@@ -38,6 +38,6 @@ codex plugin list -m agent-workshop-uv --json
 
 ## Verify
 
-Start a fresh client session. Confirm the plugin ID `agent-workshop`, display name **Agent Workshop** and version `1.0.2`. Ask to open **Agent Workshop Studio** on the absolute path of the same project in each client. Check that the roles and teams match the project.
+Start a fresh client session. Confirm the plugin ID `agent-workshop`, display name **Agent Workshop** and version `1.0.4`. Ask to open **Agent Workshop Studio** on the absolute path of the same project in each client. Check that the roles and teams match the project.
 
 A request for the plugin version should not start a specialist. Where conversational routing is enabled, confirm the history entry under **总览 → 路由历史**. Each client has its own active conversation. The history can be shared when both processes use the same local state directory, user definitions and absolute project root.

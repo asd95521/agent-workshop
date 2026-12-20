@@ -76,13 +76,13 @@ jobs = true
 
 服务对 `client_id`、规范化项目根路径和 `session_handle` 的组合取哈希，按客户端、项目和对话隔离会话。持久状态只保存身份、目标与成员引用及时间戳。同一会话的普通追问直接沿用已加载的上下文。跨会话恢复、压缩恢复或显式切换、退出前需要核实时，沿用原标识。`status(include_context=false)` 校验并读取原子写入的引用，通常不等写锁，不加载定义，成员列表反映激活时的快照。Windows 上若恰逢文件替换导致路径或读取异常，将重新核验路径并按常规加锁读取，核验失败即停止。默认的 `status(include_context=true)` 重新读取原作用域内的定义和最新经验。
 
-同一会话的普通追问沿用已加载的完整上下文，不重复调用 `route`、`activate` 或 `status`。需要核对引用时，沿用原 `client_id`、`project_root` 和 `session_handle`，用 `role_session(action="status", include_context=false, ...)`。压缩恢复后缺少指令、定义或经验更新、任务或检索条件变化时，用 `status` 配合 `include_context=true` 及相应 `query`、`tags` 刷新。引用不能代替指令。项目、用户根或会话标识变化时禁止跨范围复用。若引用失效或重新加载失败，停止沿用旧指令。服务不会主动推送外部文件改动。需要最新内容时显式刷新。
+同一会话的普通追问沿用已加载的完整上下文，不重复调用 `route`、`activate` 或 `status`。需要核对引用时，沿用原 `client_id`、`project_root` 和 `session_handle`，用 `role_session(action="status", include_context=false, ...)`。若 `context_deferred=true`、压缩恢复后缺少指令、定义或经验更新、任务或检索条件变化时，用 `status` 配合 `include_context=true` 及相应 `query`、`tags` 刷新。引用不能代替指令。项目、用户根或会话标识变化时禁止跨范围复用。若引用失效或重新加载失败，停止沿用旧指令。服务不会主动推送外部文件改动。需要最新内容时显式刷新。
 
 ### 推荐与手动激活
 
-`role.toml` 和 `team.toml` 共用可选的 `[activation]`。默认 `explicit` 只响应点名，不参与自动匹配。`suggest` 只显示推荐和理由，不主动询问，`auto_session` 在 1.0.2 仅试测，服务端暂停自动激活。`match_activation` 先解析同名覆盖，再按 `workspaces` 限定工作区，结合相对路径的 `file_globs` 命中、`priority` 和 `when` 与查询的匹配情况排序。客户端读取返回的 `effective_mode`，有歧义时按 `suggest` 处理。
+`role.toml` 和 `team.toml` 共用可选的 `[activation]`。默认 `explicit` 只响应点名，不参与自动匹配。`suggest` 只显示推荐和理由，不主动询问，`auto_session` 在 1.0.4 仅试测，服务端暂停自动激活。`match_activation` 先解析同名覆盖，再按 `workspaces` 限定工作区，结合相对路径的 `file_globs` 命中、`priority` 和 `when` 与查询的匹配情况排序。客户端读取返回的 `effective_mode`，有歧义时按 `suggest` 处理。
 
-用户配置中的 `[roles].trusted_auto_activation_projects` 对应代码里的 [`RolesConfig.trusted_auto_activation_projects`](../src/agent_workshop/core/config.py)，默认为空。1.0.2 只在试测规则时用到这份列表，添加项目也不会开启自动激活。需要测试旧规则时，在用户的 `config.toml` 里填项目根目录的绝对路径。插件会先规范路径，再逐一比对。不在列表里的项目专员、项目编队和引用这些成员的用户编队，最多只能得到 `suggest`。
+用户配置中的 `[roles].trusted_auto_activation_projects` 对应代码里的 [`RolesConfig.trusted_auto_activation_projects`](../src/agent_workshop/core/config.py)，默认为空。1.0.4 只在试测规则时用到这份列表，添加项目也不会开启自动激活。需要测试旧规则时，在用户的 `config.toml` 里填项目根目录的绝对路径。插件会先规范路径，再逐一比对。不在列表里的项目专员、项目编队和引用这些成员的用户编队，最多只能得到 `suggest`。
 
 #### 主模型判断与本地规则
 
@@ -93,8 +93,10 @@ jobs = true
 |主模型传入的标签|路由结果|
 |---|---|
 |`route:none`、`route:mention`、`route:excluded`、`route:uncertain`|分别记录无需、仅提及、明确排除、意图不明。即使本地有候选也不推荐。|
-|`route:role:<name>` 或 `route:team:<name>`|主模型判断确有必要且能辨认目标时使用。原话非空，类型和名称命中本地前五，且有工作区以外的证据、无并列歧义时才推荐。未通过不递补。|
+|`route:role:<name>` 或 `route:team:<name>`|主模型判断确有必要且能辨认目标时使用。若原话点名、标签一致、目标在当前工作区可见，允许推荐 `explicit` 目标，无需文件或关键词命中。其余情况要求原话非空、类型和名称命中本地前五、有工作区以外的证据且无并列歧义。未通过不递补。|
 |无路由标签|兼容旧客户端的完整规则诊断，历史标为仅规则试配。不能将此结果当作主模型已推荐。|
+
+点名校验只比对标签指定的完整名称，支持空格、连字符、下划线和大小写变体。空格分隔的名称至少有三段且首段至少三个字符并完全匹配时，后续长度至少五个字符的词允许多写或漏写一个字母。仍保留 `workspaces` 限制和项目同名覆盖。点名不改变规则排名，历史中的规则首选可以为空。
 
 例如“把 OpenAPI 设为斜体”是排版，传 `route:mention`。“核对 OpenAPI 字段的默认值”涉及专业判断，已知本机存在对应专员时可传 `route:role:api-reviewer`。标签仅用于推荐，不能授权激活。已有常驻时继续沿用，已退出时不重复推荐该目标。带标签的回执省略排名、命中词、路径和专员正文，使用 `status` 单独恢复手动常驻上下文。
 
@@ -124,7 +126,8 @@ CLI 与 MCP 共用 [`route_session`](../src/agent_workshop/roles/session.py)。�
 
 1. 已有会话返回 `active_sticky=true` 和最新 `active_session`。即使推荐改变，也不静默覆盖。
 2. 用户显式退出时调用 `deactivate`，普通句子中的“停止”不触发退出。当前对话再次推荐同一类型、名称和作用域的目标时返回 `suppressed=true`，不自动拉起。用户再次点名后用 `activate` 恢复。
-3. `include_context` 只用于 `route` 和 `status`。手动激活使用 `activate`，传入 `target_type` 和 `name`，省略 `include_context` 与 `auto_activate`。1.0.2 在服务端暂停自动激活。`role_session` 的 `route` 操作返回 `activated=false` 和空 `notice_banner`。`activate` 仅用于点名、确认或主动切换。路由禁止自动执行 `team_run` 或 `collab_start`。
+3. `include_context` 只用于 `route` 和 `status`。手动激活使用 `activate`，传入 `target_type` 和 `name`，省略 `include_context` 与 `auto_activate`。1.0.4 在服务端暂停自动激活。`role_session` 的 `route` 操作返回 `activated=false` 和空 `notice_banner`。`activate` 仅用于点名、确认或主动切换。路由禁止自动执行 `team_run` 或 `collab_start`。
+4. MCP `activate` 校验完整上下文后，按未压缩的完整回执（中文原文、两空格缩进）的 UTF-8 字节数判断。恰好 8,192 字节时仍返回全文，超过时，则只返回会话引用、`context_deferred=true` 和读取提示。需要完整公约与成员指令时直接用相同标识与原 `query`、`tags` 调用 `status(include_context=true)`。无需重新激活。
 
 ### 双端快捷入口
 

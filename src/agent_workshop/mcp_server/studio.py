@@ -412,7 +412,13 @@ def _resident_instructions(
     routing = ""
     if project_owner:
         routing += "仅在所属项目中生效。未经用户明确信任的项目不得自动激活常驻协作。\n\n"
-    if mode in ("suggest", "auto_session"):
+    if mode == "explicit":
+        routing += (
+            f'仅在用户点名此目标时，首轮或切换任务的 `role_session(action="route", auto_activate=false, ...)` '
+            f'使用原话和 `route:{target_type}:{name}`。仅提及时用 `route:mention`，排除时用 `route:excluded`。'
+            '同一任务只路由一次。显示 `route_summary`，不得自动激活。\n\n'
+        )
+    else:
         routing += (
             '自动激活已暂停。仅在首轮或切换任务时调用一次 `role_session(action="route", auto_activate=false, '
             'client_id=..., session_handle=..., project_root=..., query=..., paths=..., tags=[...], include_context=false)`。'
@@ -439,7 +445,7 @@ def _resident_instructions(
         f'1. 用户明确要求激活时调用 `role_session(action="activate", target_type="{target_type}", name="{name}", '
         "client_id=..., session_handle=..., project_root=...)`，使用当前客户端和本次对话的稳定标识。\n"
         '2. 沿用同一客户端、项目绝对路径和对话句柄。普通追问复用完整上下文，不重复激活或查询。'
-        '只查引用用 `role_session(action="status", include_context=false, ...)`。压缩恢复后缺少指令、定义或经验更新、'
+        '只查引用用 `role_session(action="status", include_context=false, ...)`。若 `context_deferred=true`、压缩恢复后缺少指令、定义或经验更新、'
         '任务或检索条件变化时，用 `status` 配合 `include_context=true` 和相应 `query`、`tags` 刷新。'
         '仅在用户显式退出时调用 `role_session(action="deactivate", ...)`。普通句中出现“停止”不退出。\n'
         f"3. {execution}\n"

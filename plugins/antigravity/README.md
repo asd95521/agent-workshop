@@ -1,6 +1,6 @@
 # Agent Workshop for Antigravity
 
-`plugin.json` 中的插件名为 `agent-workshop`，显示名为 **Agent Workshop**，版本为 `1.0.2`。插件通过本地 stdio MCP 接入隔离委派、分层记忆、专员编队、定时值守与收件箱，并提供 Studio。启动服务需要提供 `mcp serve` 的 Agent Workshop 版本。
+`plugin.json` 中的插件名为 `agent-workshop`，显示名为 **Agent Workshop**，版本为 `1.0.4`。插件通过本地 stdio MCP 接入隔离委派、分层记忆、专员编队、定时值守与收件箱，并提供 Studio。启动服务需要提供 `mcp serve` 的 Agent Workshop 版本。
 
 ## 安装
 
@@ -74,7 +74,7 @@ agent-workshop/
 
 ### 分级激活与双端快捷入口
 
-在 `role.toml` 或 `team.toml` 的可选 `[activation]` 中设置 `mode`。默认 `explicit` 仅点名激活，`suggest` 只显示推荐和理由，不主动询问，`auto_session` 在 1.0.2 仅试测，服务端暂停自动激活。项目级自动激活须由用户在 Agent Workshop 全局 `config.toml` 的 `[roles].trusted_auto_activation_projects` 中显式列出项目根目录绝对路径。未授权的项目定义和含项目成员的用户编队最多只能 `suggest`。
+在 `role.toml` 或 `team.toml` 的可选 `[activation]` 中设置 `mode`。默认 `explicit` 仅点名激活，`suggest` 只显示推荐和理由，不主动询问，`auto_session` 在 1.0.4 仅试测，服务端暂停自动激活。项目级自动激活须由用户在 Agent Workshop 全局 `config.toml` 的 `[roles].trusted_auto_activation_projects` 中显式列出项目根目录绝对路径。未授权的项目定义和含项目成员的用户编队最多只能 `suggest`。
 
 在 Studio 总览点「选择并预览快捷入口」，勾选专员或编队。默认双端、仅新增。确认前核对 Antigravity 的 `skills/` 和 `agents/`，以及 Codex 的 `~/.codex/skills`。CLI 可先运行 `agent-workshop role sync-preview --select role:user:reader --json`。更新要选 `--mode update`，清理过期文件须单独预览并再次确认。详见[选择性同步](../../docs/architecture.md#选择性同步)。
 
@@ -82,7 +82,7 @@ agent-workshop/
 
 首轮或切换任务时仅调用一次 `role_session(action="route", auto_activate=false, client_id=..., session_handle=..., project_root=..., query=..., paths=..., tags=[...], include_context=false)`。同一任务的普通追问不重复路由。`query` 逐字使用本轮用户原话，不摘要、不改写、不补词。沿用稳定会话标识。`role_session` 和 `studio_open` 必须显式传当前项目根目录的绝对路径 `project_root`，不得用 `.` 或插件目录。`paths` 只传本轮明确相关的项目相对路径。当前对话主模型自行判断，不额外调用模型。只传一个路由标签，确需专员或编队时用 `route:role:<name>` 或 `route:team:<name>`，仅提及、明确排除、不确定、无需时分别用 `route:mention`、`route:excluded`、`route:uncertain`、`route:none`。引用、排版、通用后缀或同名词不足以推荐。显示一行 `route_summary`，仅在推荐时说明与任务相关的理由，不主动询问是否启动。失败或该调用却未调用时明确标注，不推断命中。自动激活已关闭，仅用户明确点名要求激活或主动确认后才手动激活。严禁自动执行 `team_run` 或 `collab_start`。兼容旧版时仅在 `activated=true` 且横幅非空时于回复第一行原样显示 `notice_banner`。
 
-用户点名、确认建议或要求切换时才调用 `role_session(action="activate", ...)`。同一会话的普通追问沿用已加载的完整上下文，不重复调用 `route`、`activate` 或 `status`。需要核对引用时，沿用原 `client_id`、`project_root` 和 `session_handle`，用 `role_session(action="status", include_context=false, ...)`。压缩恢复后缺少指令、定义或经验更新、任务或检索条件变化时，用 `status` 配合 `include_context=true` 及相应 `query`、`tags` 刷新。引用不能代替指令。仅在用户明确退出时调用 `deactivate`，抑制本次对话再次自动拉起该目标。普通句子中的“停止”不触发退出。
+用户点名、确认建议或要求切换时才调用 `role_session(action="activate", ...)`。同一会话的普通追问沿用已加载的完整上下文，不重复调用 `route`、`activate` 或 `status`。需要核对引用时，沿用原 `client_id`、`project_root` 和 `session_handle`，用 `role_session(action="status", include_context=false, ...)`。若 `context_deferred=true`、压缩恢复后缺少指令、定义或经验更新、任务或检索条件变化时，用 `status` 配合 `include_context=true` 及相应 `query`、`tags` 刷新。引用不能代替指令。仅在用户明确退出时调用 `deactivate`，抑制本次对话再次自动拉起该目标。普通句子中的“停止”不触发退出。
 
 ### 纠错与经验整理
 

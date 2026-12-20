@@ -4,6 +4,13 @@ This file describes the source tree. Version numbers identify the code and plugi
 
 ## Unreleased
 
+## 1.0.4
+
+- Keep the existing approval gates and manual activation. Recognize explicit targets corroborated by the original request and expose the Studio entry point in both clients.
+- Reuse complete session context on follow-ups. For large activations retrieve the complete context on demand. Keep replies compact and check their content and token budgets offline.
+- Check role health, preview context, compare routing cases and review selected shortcut changes before applying them. Preserve local edits and detect competing lesson changes.
+- Distinguish checked, skipped and unknown branch pairs in inspection summaries.
+
 - On Windows, role knowledge sources can use 8.3 directory names. Links and junctions are still rejected.
 - File scans decode UTF-8 incrementally and match complete lines. Long lines and the list of findings still need memory.
 - Studio reads the inbox once per snapshot so the first page and counts reflect the same records.

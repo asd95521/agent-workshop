@@ -212,6 +212,29 @@ def _rpc_error(request_id: _RequestId, code: int, message: str) -> dict[str, Any
     return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
 
 
+_ACTIVATION_INLINE_BYTES = 8 * 1024
+
+
+def _session_text(payload: dict[str, Any]) -> str:
+    # Keep the original 8 KiB boundary independent of compact tool text.
+    return json.dumps(payload, allow_nan=False, ensure_ascii=False, indent=2)
+
+
+def _activation_receipt(payload: dict[str, Any]) -> dict[str, Any]:
+    """Defer large prompts as a unit. Never truncate a member's instructions."""
+    if len(_session_text(payload).encode("utf-8", errors="backslashreplace")) <= _ACTIVATION_INLINE_BYTES:
+        return payload
+    return {
+        **{k: v for k, v in payload.items() if k not in ("team_md", "members_context")},
+        "context_deferred": True,
+        "context_hint": (
+            '执行前按需取回完整上下文，用 role_session(action="status", '
+            'include_context=true)，沿用原 client_id、project_root、session_handle、'
+            'user_root、query 和 tags。'
+        ),
+    }
+
+
 def _tool_result(payload: dict[str, Any], is_error: bool) -> dict[str, Any]:
     # Compact the tool's JSON text. Keep structured data and RPC framing intact.
     encoded = json.dumps(payload, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
@@ -797,6 +820,8 @@ class AgentWorkshopMCPServer:
         else:
             raise InvalidParamsError("Unsupported role session action.")
         _check_role_content(payload, patterns)
+        if action == "activate":
+            payload = _activation_receipt(payload)
         return payload, False
 
     def _role_learn(

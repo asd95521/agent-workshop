@@ -24,10 +24,10 @@
     "content_sha256": "75ef8b36ee59f7140d2ea6cd0895c74a6f558e298b25b88593b0fe29a623022f"
   },
   "hit": {
-    "bytes": 314,
-    "text_sha256": "9ff9a939b2d955b419aca9d2506dacf776f9e6d639d7b018b525f0a8029da5d4",
-    "tokens": 75,
-    "content_sha256": "3d391cb454c27c5e2a58e700756c5286783e4ed26a93253d77ccb164e3ac5416"
+    "bytes": 296,
+    "text_sha256": "794f5c22fb81e056dce13316df299b3235f0681a9752c4195485dabdccbeb85f",
+    "tokens": 70,
+    "content_sha256": "8a05c7cca54362b67e4b51af531ee81edd4c9f682d4e340db3c0eef05b90b9e2"
   },
   "role": {
     "bytes": 4780,
@@ -36,10 +36,10 @@
     "content_sha256": "bc81ff3dbf56d069dce6673d7ac54fa889ce13bf8c29232607b09b33dc1e9358"
   },
   "team": {
-    "bytes": 13795,
-    "text_sha256": "26d6163aa94dc9b4c4f1094be757e40e0137f3eee0c58f8432a50c44e8c8d2a3",
-    "tokens": 4017,
-    "content_sha256": "3e0942fc63048b4cebf28d098f361703bdacc22a363c5933956773517b3bc681"
+    "bytes": 531,
+    "text_sha256": "1d3d21df600beea0bc6d7d83d8447737267c736fc583d8e02654e5e3f062214e",
+    "tokens": 145,
+    "content_sha256": "648cba28f1ddd5ee7a5f7c5d256616632fa54ae2fc54ff92e77f020f3a275ee1"
   },
   "reference": {
     "bytes": 307,

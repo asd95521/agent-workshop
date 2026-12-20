@@ -197,7 +197,14 @@ class RouteRegressionTests(unittest.TestCase):
         actual = session.route_session(**self.roots, state_dir=self.state, query=cases[1]["query"],
                                        tags=[cases[1]["intent"]], client_id="test", session_handle="test")
         self.assertEqual(named["before"]["decision"], actual["decision"])
-        self.assertEqual(named["before"]["reason"], "name" if actual["recommended"] else "explicit_only")
+        self.assertEqual(named["before"]["decision"], "recommend")
+        self.assertEqual(named["before"]["reason"], "name")
+        # Explicit naming changes the recommendation, not the rule ranking.
+        self.assertEqual(named["before"]["first"], "role:user:repo")
+        self.assertIsNone(named["after"]["first"])
+        self.assertEqual(named["after"]["target"], "role:user:analysis-volume-reader")
+        self.assertEqual(named["before"]["target"], "role:user:analysis-volume-reader")
+        self.assertFalse(actual["activated"])
         self.assertNotIn(self.project.name, json.dumps(result))
 
     def test_input_limits_sanitization_and_no_partial_runs(self):

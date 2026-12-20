@@ -79,7 +79,7 @@ class PackagingAndReleaseTests(unittest.TestCase):
         html = (Path("src") / STUDIO_HTML).as_posix()
         check = self.version_check(repo)
         self.assertTrue(check["clean"])
-        self.assertEqual(check["expected_version"], "1.0.2")
+        self.assertEqual(check["expected_version"], "1.0.4")
         self.assertCountEqual(check["checked_files"], [*VERSIONS, html])
         self.assertEqual(check["mismatches"], [])
         for name in (*VERSIONS, html):
@@ -106,12 +106,12 @@ class PackagingAndReleaseTests(unittest.TestCase):
         repo = self.make_package()
         project = repo / "pyproject.toml"
         text = project.read_text(encoding="utf-8")
-        project.write_text(text.replace('version = "1.0.2"', 'version = "2.0.0"'), encoding="utf-8")
+        project.write_text(text.replace('version = "1.0.4"', 'version = "2.0.0"'), encoding="utf-8")
         check = self.version_check(repo, status=2)
         self.assertEqual(check["expected_version"], "2.0.0")
         self.assertEqual(len(check["mismatches"]), 8)
 
-        project.write_text(text.replace('version = "1.0.2"', ''), encoding="utf-8")
+        project.write_text(text.replace('version = "1.0.4"', ''), encoding="utf-8")
         self.assertFalse(self.version_check(repo, status=2)["clean"])
         project.write_text(text, encoding="utf-8")
         (repo / CODEX).write_text("[]", encoding="utf-8")
@@ -153,7 +153,7 @@ class PackagingAndReleaseTests(unittest.TestCase):
         self.assertTrue(preview["dry_run"])
         self.assertFalse(output.exists())
         result = json.loads(self.run_command(*args).stdout)
-        self.assertEqual(result["version"], "1.0.2")
+        self.assertEqual(result["version"], "1.0.4")
         self.assertFalse(result["dry_run"])
         self.assertEqual(Path(result["output"]), output)
         report = scan_path(output)
@@ -165,7 +165,7 @@ class PackagingAndReleaseTests(unittest.TestCase):
                      "plugins/antigravity/rules/AGENTS.md"):
             self.assertEqual((output / path).read_bytes(), (ROOT / path).read_bytes())
         for manifest in (CODEX, ANTIGRAVITY):
-            self.assertEqual(json.loads((output / manifest).read_bytes())["version"], "1.0.2")
+            self.assertEqual(json.loads((output / manifest).read_bytes())["version"], "1.0.4")
         runtime = output / "runtime"
         self.assertEqual((runtime / STUDIO_NOTICES).read_bytes(),
                          (ROOT / "src" / STUDIO_NOTICES).read_bytes())
@@ -192,7 +192,7 @@ class PackagingAndReleaseTests(unittest.TestCase):
                 sys.executable, *launcher[launcher.index("-I"):],
                 input_text=json.dumps(message) + "\n", timeout=20,
             )
-            self.assertEqual(json.loads(mcp.stdout)["result"]["serverInfo"]["version"], "1.0.2")
+            self.assertEqual(json.loads(mcp.stdout)["result"]["serverInfo"]["version"], "1.0.4")
 
     def make_bundle_repo(self) -> Path:
         repo = self.make_package()
@@ -235,7 +235,7 @@ class PackagingAndReleaseTests(unittest.TestCase):
         for name in (CODEX, ANTIGRAVITY):
             path = repo / name
             original = path.read_bytes()
-            path.write_bytes(original.replace(b"1.0.2", b"0.1.0"))
+            path.write_bytes(original.replace(b"1.0.4", b"0.1.0"))
             result = self.run_command(*args, status=2)
             self.assertIn("project.version", json.loads(result.stdout)["error"])
             self.assertFalse(output.exists())

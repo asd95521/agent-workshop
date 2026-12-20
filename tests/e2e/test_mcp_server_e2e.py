@@ -281,6 +281,16 @@ class MCPStdioE2ETests(unittest.TestCase):
                     heavy = (directory / "solver-race" / "SKILL.md").read_text(encoding="utf-8")
                     self.assertNotIn("auto_activate=true", heavy)
                     self.assertIn("仅在用户要求运行编队时", heavy)
+                    self.assertIn("route:team:solver-race", heavy)
+                    self.assertNotRegex(heavy, r"每轮[^。\n]*status")
+                named = tool("role_session", {
+                    **session, "action": "route", "query": "请 solver race 核对",
+                    "paths": [], "tags": ["route:team:solver-race"], "auto_activate": False,
+                    "include_context": False,
+                })
+                self.assertEqual(named["decision"], "recommend")
+                self.assertFalse(named["activated"])
+                self.assertEqual(named["recommended"]["name"], "solver-race")
 
     def test_resident_role_learns_over_stdio_with_jobs_disabled(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

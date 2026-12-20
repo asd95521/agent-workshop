@@ -77,6 +77,46 @@ class RouteHistoryTests(unittest.TestCase):
                 self.run_route("", tags=tags)
         self.assertEqual(len(self.history()), 6)
 
+    def test_visible_target_named_in_original_request(self):
+        create_team("dsl-framework-squad", scope="user", members=["manual"], kind="squad",
+                    **self.roots)
+        tag = "team:dsl-framework-squad"
+        for spelling in ("dsl-framework-squad", "DSL framework squad", "dsl_framework_squad",
+                         "dsl framwork squard"):
+            with self.subTest(spelling=spelling):
+                out = self.run_route(tag, f"请{spelling} 审阅分支", paths=[])
+                self.assertEqual(out["decision"], "recommend")
+                self.assertEqual(out["recommended"], {
+                    "target_type": "team", "name": "dsl-framework-squad", "scope": "user",
+                })
+                self.assertIn("点名", out["route_summary"])
+                self.assertFalse(out["activated"] or out["active"])
+        self.assertFalse((self.state / "sessions").exists())
+        self.assertIsNone(self.history()[0]["first"])  # Keep rule ranking independent.
+        self.assertEqual(self.history()[0]["target"], tag)
+        for query in ("请查看分支", "squad", "dsl framework", "dsl framework squadron",
+                      "my-dsl-framework-squad", "api framework squad"):
+            self.assertEqual(self.run_route(tag, query)["decision"], "mismatch")
+        for intent in ("mention", "excluded", "uncertain", "none"):
+            self.assertEqual(self.run_route(intent, "dsl framework squad")["decision"], intent)
+        self.assertEqual(self.run_route("team:missing", "请 missing")["decision"], "mismatch")
+        self.assertEqual(self.run_route("role:manual", "请 manual")["decision"], "recommend")
+        update_role("spec-reader", scope="user", activation={
+            "mode": "suggest", "file_globs": ["docs/Framework/**"],
+            "workspaces": [str(self.roots["project_root"])],
+        }, **self.roots)
+        self.assertEqual(self.run_route("role:spec-reader", "请 spec reader")["decision"],
+                         "recommend")
+        self.assertEqual(self.run_route("role:spec-reader", "请 spec reader",
+                                        project_root=self.state)["decision"], "mismatch")
+        create_team("dsl-framework-squad", members=["manual"], **self.roots)
+        self.assertEqual(self.run_route(tag, "dsl framework squad")["recommended"]["scope"],
+                         "project")
+        activate_session("role", "manual", **self.session)
+        self.assertEqual(self.run_route(tag, "dsl framework squad")["decision"], "sticky")
+        deactivate_session(**{k: v for k, v in self.session.items() if k != "user_root"})
+        self.assertEqual(self.run_route("role:manual", "manual")["decision"], "suppressed")
+
     def test_legacy_rule_match_is_not_presented_as_host_advice(self):
         out = self.run_route("", query="不需要 OpenAPI", tags=["ordinary"])
         self.assertEqual(out["recommended"]["name"], "spec-reader")

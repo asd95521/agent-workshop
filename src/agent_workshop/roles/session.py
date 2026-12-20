@@ -94,7 +94,7 @@ def _matches_glob(path: str, pattern: str) -> bool:
     return len(parts) in offsets
 
 
-# Release gate. No request, project setting or client shortcut can enable it in 1.0.2.
+# Release gate. No request, project setting or client shortcut can enable it in 1.0.4.
 AUTO_ACTIVATION_ENABLED = False
 
 
@@ -175,6 +175,32 @@ def _rank(candidate: dict[str, Any]) -> tuple[Any, ...]:
     )
 
 
+def _names_target(query: str, name: str) -> bool:
+    """Corroborate a single host-selected identifier, never search for a substitute."""
+    words = re.split("[-_]+", name)
+    query = query.casefold()
+    boundary = r"(?<![a-z0-9_-])"
+    end = r"(?![a-z0-9_-])"
+    if re.search(boundary + r"[-_\s]+".join(map(re.escape, words)) + end, query):
+        return True
+    # For spoken-out compound names require the exact prefix and every word.
+    # Allow one extra or missing letter per long word, never a different prefix.
+    if len(words) < 3 or len(words[0]) < 3:
+        return False
+
+    def same_word(expected: str, actual: str) -> bool:
+        if expected == actual:
+            return True
+        if len(expected) < 5 or abs(len(expected) - len(actual)) != 1:
+            return False
+        short, long = sorted((expected, actual), key=len)
+        return any(long[:i] + long[i + 1:] == short for i in range(len(long)))
+
+    pattern = boundary + re.escape(words[0]) + r"\s+([a-z0-9]+)" * (len(words) - 1) + end
+    return any(all(same_word(a, b) for a, b in zip(words[1:], hit.groups()))
+               for hit in re.finditer(pattern, query))
+
+
 def match_activation(
     *, project_root: Path | None = None, user_root: Path | None = None,
     query: str = "", paths: Sequence[str] = (), trusted_projects: Sequence[str] = (),
@@ -207,12 +233,22 @@ def _match_rules(
     folded = [_fold_path(path) for path in files]
     normalized = _normalize(query)
     candidates = []
+    named = None
     for spec in (*roles.values(), *teams.values()):
         rule = spec.activation
-        if rule.mode == "explicit":
+        kind = "team" if isinstance(spec, TeamSpec) else "role"
+        requested = intent == f"{kind}:{spec.name}"
+        if rule.mode == "explicit" and not requested:
             continue
         workspaces = rules.matching_workspaces(spec, folded)
         if rule.workspaces and not workspaces:
+            continue
+        # A verified name is independent of ranking, file hints and the top-five limit.
+        # Keep it out of previews and automatic activation, even for explicit-only roles.
+        if requested and _names_target(query, spec.name):
+            named = {"target_type": kind, "name": spec.name, "scope": spec.scope,
+                     "matched_signals": ["name"]}
+        if rule.mode == "explicit":
             continue
         globs = [_fold_path(glob) for glob in rule.file_globs]
         matched = [path for path, key in zip(files, folded)
@@ -240,7 +276,7 @@ def _match_rules(
         if eligible and not AUTO_ACTIVATION_ENABLED:
             reason = "activation_paused"
         candidates.append({
-            "target_type": "team" if isinstance(spec, TeamSpec) else "role",
+            "target_type": kind,
             "name": spec.name, "scope": spec.scope, "configured_mode": rule.mode,
             "effective_mode": "suggest" if reason else rule.mode,
             "downgraded_reason": reason, "ambiguous_tie": False, "priority": rule.priority,
@@ -273,7 +309,7 @@ def _match_rules(
                     candidate["downgraded_reason"] = "ambiguous_tie"
     result = {"recommended": candidates[0] if candidates else None, "candidates": candidates[:limit]}
     if intent is not None:
-        _apply_intent(result, intent, query)
+        _apply_intent(result, intent, query, named)
     return result
 
 
@@ -509,7 +545,9 @@ def _suppressed_targets(path: Path) -> dict[tuple[str, str, str], dict[str, str]
     return result
 
 
-def _apply_intent(match: dict[str, Any], intent: str, query: str) -> None:
+def _apply_intent(
+    match: dict[str, Any], intent: str, query: str, named: dict[str, Any] | None,
+) -> None:
     """Intersect the host's choice with local matches, never substitute another target."""
     match["recommended"] = None
     if intent in ("none", "mention", "excluded", "uncertain"):
@@ -520,6 +558,9 @@ def _apply_intent(match: dict[str, Any], intent: str, query: str) -> None:
         raise RolesError("Expected one route intent or route:role:<name> / route:team:<name>.")
     match["decision"] = "mismatch"
     if not query.strip():
+        return
+    if named is not None:
+        match.update(decision="recommend", recommended=named)
         return
     for candidate in match["candidates"]:
         if (candidate["target_type"], candidate["name"]) != (kind, name):
@@ -548,7 +589,8 @@ def _intent_receipt(result: dict[str, Any]) -> dict[str, Any]:
             ("keywords", "领域词"), ("when", "职责描述"), ("file_glob", "任务文件"),
         ) if key in lead["matched_signals"])
         noun = "编队" if lead["target_type"] == "team" else "专员"
-        advice = f"推荐{noun} {lead['name']}｜任务意图与{evidence}匹配"
+        reason = "用户点名" if "name" in lead["matched_signals"] else f"任务意图与{evidence}匹配"
+        advice = f"推荐{noun} {lead['name']}｜{reason}"
     if result["decision"] != "recommend":
         result["recommended"] = None
     result["route_summary"] = f"路由已调用｜{advice}｜{action}"

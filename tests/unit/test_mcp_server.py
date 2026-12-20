@@ -29,7 +29,7 @@ from agent_workshop.core.paths import PathSecurityError
 from agent_workshop.jobs import JobsError, create_inbox_item, create_job, get_inbox_item
 from agent_workshop.mcp_server import AgentWorkshopMCPServer, studio
 from agent_workshop.mcp_server.schemas import InvalidParamsError, validate_arguments
-from agent_workshop.mcp_server.server import _tool_result
+from agent_workshop.mcp_server.server import _activation_receipt, _tool_result
 from agent_workshop.mcp_server.studio import (
     MCP_APP_MIME_TYPE, STUDIO_APP_URI, build_studio_snapshot, serialize_team,
 )
@@ -451,6 +451,9 @@ class MCPProtocolTests(unittest.TestCase):
             self.assertEqual(opening["title"], "Agent Workshop Studio")
             self.assertEqual(opening["_meta"]["ui"], {"resourceUri": resource["uri"], "visibility": ["model", "app"]})
             self.assertEqual(opening["_meta"]["ui/resourceUri"], resource["uri"])
+            self.assertEqual(opening["_meta"]["openai/ui"], {"entrypoints": [{"type": "global"}]})
+            self.assertEqual([name for name, tool in tools.items() if "openai/ui" in tool.get("_meta", {})],
+                             ["studio_open"])
             self.assertEqual(opening["_meta"]["com.google.antigravity/ui"]["entrypoints"], [
                 {"type": "aux_pane", "title": "Agent Workshop"}, {"type": "global", "title": "Agent Workshop"},
             ])
@@ -1319,6 +1322,7 @@ class MCPToolTests(unittest.TestCase):
                             'role_session(action="activate"', f'target_type="{kind}"', f'name="{name}"',
                             "client_id", "session_handle", "常驻", "普通追问", 'action="status"',
                             "include_context=false", "include_context=true", "压缩恢复", "定义或经验更新",
+                            "context_deferred",
                             "显式退出", 'action="deactivate"', 'role_learn(action="record"',
                             "trigger", "rule", "reason", "role_evolve", "撤销",
                             "role_load", "collab_start" if kind == "role" else "team_run",
@@ -2451,6 +2455,60 @@ class MCPToolTests(unittest.TestCase):
         self.assertTrue(session("deactivate")["deactivated"])
         self.assertFalse(path.exists())
         self.assertEqual(session("status"), {"active": False})
+
+    def test_activation_boundary_counts_pretty_utf8_without_changing_wire_format(self) -> None:
+        for kind in ("role", "team"):
+            for size in (8192, 8193):
+                with self.subTest(kind=kind, size=size):
+                    item = {"target_type": kind, "name": "reviewer", "members": ["reviewer"],
+                            "members_context": [{"prompt": "中文 🔍"}]}
+                    if kind == "team":
+                        item["team_md"] = "公约"
+                    n = len(json.dumps(item, ensure_ascii=False, indent=2).encode())
+                    item["members_context"][0]["prompt"] += "x" * (size - n)
+                    full = _tool_result(item, False)["content"][0]["text"]
+                    self.assertLess(len(full.encode()), 8192)
+                    receipt = _activation_receipt(item)
+                    if size == 8192:
+                        self.assertEqual(receipt, json.loads(full))
+                    else:
+                        self.assertTrue(receipt["context_deferred"])
+                        self.assertNotIn("members_context", receipt)
+                        self.assertNotIn("team_md", receipt)
+                    self.assertEqual(item, json.loads(full))
+
+    def test_large_activation_defers_prompt_without_losing_live_context(self) -> None:
+        prompt = "专业审阅" * 2400
+        create_role("reviewer", role_md=prompt, project_root=self.root)
+        create_team("panel", members=["reviewer"], team_md="审阅公约", project_root=self.root)
+        session = {"client_id": "antigravity", "session_handle": "one",
+                   "project_root": str(self.root)}
+        for kind, name in (("role", "reviewer"), ("team", "panel")):
+            with self.subTest(kind=kind):
+                result = self.call_tool("role_session", {
+                    **session, "action": "activate", "name": name, "target_type": kind,
+                })
+                receipt = result["structuredContent"]
+                body = result["content"][0]["text"]
+                self.assertLess(len(body.encode("utf-8")), 8192)
+                self.assertNotIn("\n", body)
+                self.assertEqual(json.loads(body), receipt)
+                self.assertTrue(receipt["context_deferred"])
+                self.assertIn("include_context", receipt["context_hint"])
+                self.assertNotIn("members_context", receipt)
+                self.assertEqual(receipt["members"], ["reviewer"])
+                status = self.call_tool("role_session", {
+                    **session, "action": "status", "include_context": False,
+                })["structuredContent"]
+                self.assertEqual(status["session_key"], receipt["session_key"])
+                self.assertNotIn("context_deferred", status)
+                full = self.call_tool("role_session", {
+                    **session, "action": "status", "include_context": True,
+                })
+                self.assertIn(prompt, full["content"][0]["text"])
+                self.assertEqual(full["structuredContent"]["session_key"], receipt["session_key"])
+                if kind == "team":
+                    self.assertEqual(full["structuredContent"]["team_md"], "审阅公约")
 
     def test_route_history_requires_project_and_rechecks_secret_policy(self) -> None:
         roots = {"project_root": str(self.root), "user_root": str(self.root / "user")}

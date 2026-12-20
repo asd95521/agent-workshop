@@ -25,6 +25,12 @@ codex mcp list
 
 在项目的 `.agent-workshop.toml` 中用 `[modules]` 控制 `collab`、`memory`、`roles` 和 `jobs`，默认均为 `true`。MCP 仅列出已启用模块的工具。全部启用时服务列出 26 个工具，其中 6 个仅供 Studio 应用调用。
 
+## 从侧栏打开 Studio
+
+在支持 [MCP 应用全局入口](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#global-entrypoint) 的 Codex 桌面版中，点击左侧的 **Agent Workshop Studio** 即可全屏打开。打开时由客户端直接调用 `studio_open`，无需发送对话消息。
+
+侧栏入口不传项目路径。查看路由历史前，先核对 Studio 顶部的工作区。若显示「全局」或其他项目，点击工作区，填入项目的绝对路径，选择「应用路径」，再进入「总览 → 路由历史 → 查看记录」。
+
 ## 首轮路由与常驻协作
 
 [Codex CLI 0.176.0](https://github.com/openai/codex/releases/tag/rust-v0.176.0) 起，模型看到的初始技能列表默认省略 `description`。仅同步快捷入口无法保证首轮匹配。调用 [`custom-roles-teams`](../../skills/custom-roles-teams/SKILL.md) 技能，或将以下引导加入 `~/.codex/AGENTS.md` 的用户级规则，即可沿用 Antigravity 的路由协议。
@@ -33,12 +39,12 @@ codex mcp list
 >
 > - `active_sticky=true` 时沿用 `active_session`，不按新推荐切换。`suppressed=true` 时尊重本次对话的退出决定。
 > - 仅当 `auto_session` 实际新激活（`activated=true`）时，在回复第一行原样输出 `notice_banner`。
-> - 同一会话的普通追问沿用已加载的完整上下文，不重复调用 `route`、`activate` 或 `status`。需要核对引用时，沿用原 `client_id`、`project_root` 和 `session_handle`，用 `role_session(action="status", include_context=false, ...)`。压缩恢复后缺少指令、定义或经验更新、任务或检索条件变化时，用 `status` 配合 `include_context=true` 及相应 `query`、`tags` 刷新。引用不能代替指令。
+> - 同一会话的普通追问沿用已加载的完整上下文，不重复调用 `route`、`activate` 或 `status`。需要核对引用时，沿用原 `client_id`、`project_root` 和 `session_handle`，用 `role_session(action="status", include_context=false, ...)`。若 `context_deferred=true`、压缩恢复后缺少指令、定义或经验更新、任务或检索条件变化时，用 `status` 配合 `include_context=true` 及相应 `query`、`tags` 刷新。引用不能代替指令。
 > - `suggest` 只显示推荐和理由，不主动询问。只有用户明确点名、确认建议或要求切换才用 `activate`。用户明确退出时用 `deactivate`，同一对话不再拉起该目标，直到用户再次点名激活。禁止绕过路由抢占会话或自动启动 `team_run`、`collab_start`。
 
 ### 配置匹配条件
 
-专员的 `role.toml` 和编队的 `team.toml` 可选配 `[activation]`。省略时默认 `explicit`，仅点名激活。以下示例只提供推荐，1.0.2 不自动建立会话。在 Studio 总览中可查看候选、命中依据和排序。
+专员的 `role.toml` 和编队的 `team.toml` 可选配 `[activation]`。省略时默认 `explicit`，仅点名激活。以下示例只提供推荐，1.0.4 不自动建立会话。在 Studio 总览中可查看候选、命中依据和排序。
 
 ```toml
 [activation]
@@ -48,7 +54,7 @@ file_globs = ["docs/**/*.md"]
 priority = 10
 ```
 
-1.0.2 已关闭自动激活。`trusted_auto_activation_projects` 只影响规则试测的结果。需要推荐时，这一项留空即可。Windows 默认用 `%APPDATA%/agent-workshop/config.toml`，Unix 默认用 `~/.config/agent-workshop/config.toml`。项目 `.agent-workshop.toml` 禁止自行授权。未授权项目的定义和引用其成员的用户编队最多只能 `suggest`。
+1.0.4 已关闭自动激活。`trusted_auto_activation_projects` 只影响规则试测的结果。需要推荐时，这一项留空即可。Windows 默认用 `%APPDATA%/agent-workshop/config.toml`，Unix 默认用 `~/.config/agent-workshop/config.toml`。项目 `.agent-workshop.toml` 禁止自行授权。未授权项目的定义和引用其成员的用户编队最多只能 `suggest`。
 
 如需试测历史规则，可在可信用户配置中列出项目根目录。默认留空即可。
 
