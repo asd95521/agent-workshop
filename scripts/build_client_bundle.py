@@ -51,6 +51,18 @@ def copy_dependencies(source: Path, runtime: Path) -> None:
             shutil.copyfile(entry, runtime / entry.name)
 
 
+def launcher(output: Path, uv_bin: str, python_bin: str) -> dict:
+    server = {
+        "command": uv_bin,
+        "args": [
+            "run", "--quiet", "--no-config", "--offline", "--no-project", "--managed-python",
+            "--no-python-downloads", "--python", python_bin, "python", "-I", "-B",
+            "-S", "-X", "utf8", str(output / "runtime"), "mcp", "serve",
+        ],
+    }
+    return {"mcpServers": {"agent-workshop": server}}
+
+
 def stage_bundle(stage: Path, repo: Path, output: Path, args: argparse.Namespace) -> str:
     version = project_version(repo)
     runtime = stage / "runtime"
@@ -60,15 +72,7 @@ def stage_bundle(stage: Path, repo: Path, output: Path, args: argparse.Namespace
     if file_versions(runtime / "agent_workshop/__init__.py") != [("__version__", version)]:
         raise ValueError("agent_workshop.__version__ differs from project.version")
 
-    server = {
-        "command": args.uv_bin,
-        "args": [
-            "run", "--quiet", "--no-config", "--offline", "--no-project", "--managed-python",
-            "--no-python-downloads", "--python", args.python_bin, "python", "-I", "-B",
-            "-S", "-X", "utf8", str(output / "runtime"), "mcp", "serve",
-        ],
-    }
-    config = {"mcpServers": {"agent-workshop": server}}
+    config = launcher(output, args.uv_bin, args.python_bin)
     write_config(stage / ".agents/plugins/marketplace.json", MARKETPLACE)
     for client, manifest, mcp in (
         ("codex", ".codex-plugin/plugin.json", ".mcp.json"),

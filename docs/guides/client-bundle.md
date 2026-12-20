@@ -36,6 +36,18 @@ codex plugin list -m agent-workshop-uv --json
 
 **Antigravity.** Copy the built `plugins/antigravity/` directory as `agent-workshop/` into the plugin location described in the [client guide](../clients/antigravity.md). The built copy already contains the skills. Keep its generated launcher to use the shared runtime.
 
+## Check a local installation
+
+Run this from the trusted checkout used to build the bundle. The command prints JSON and leaves the default user profiles untouched.
+
+```sh
+uv run --managed-python --no-project --python 3.13 python -I -B scripts/client_status.py --bundle ../workshop-bundle
+```
+
+The check compares the standard bundle with the checkout and verifies registration, version and managed plugin files in both default profiles. Custom shortcuts are ignored. A bundle with extra runtime dependencies requires separate verification.
+
+On Windows add `--processes` to count observed Python MCP servers for Codex and Antigravity under sibling bundle directories. `other_bundle` means a different bundle is still running. Save work and restart that client. `unknown` means the check could not identify an active server. A matching path cannot prove which code an existing process has loaded. Confirm the MCP version in a fresh session. Exit status 2 means one or more requested checks failed or were inconclusive.
+
 ## Verify
 
 Start a fresh client session. Confirm the plugin ID `agent-workshop`, display name **Agent Workshop** and version `1.0.5`. Ask to open **Agent Workshop Studio** on the absolute path of the same project in each client. Check that the roles and teams match the project.
