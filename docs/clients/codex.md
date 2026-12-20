@@ -44,7 +44,7 @@ codex mcp list
 
 ### 配置匹配条件
 
-专员的 `role.toml` 和编队的 `team.toml` 可选配 `[activation]`。省略时默认 `explicit`，仅点名激活。以下示例只提供推荐，1.0.4 不自动建立会话。在 Studio 总览中可查看候选、命中依据和排序。
+专员的 `role.toml` 和编队的 `team.toml` 可选配 `[activation]`。省略时默认 `explicit`，仅点名激活。以下示例只提供推荐，1.0.5 不自动建立会话。在 Studio 总览中可查看候选、命中依据和排序。
 
 ```toml
 [activation]
@@ -54,7 +54,7 @@ file_globs = ["docs/**/*.md"]
 priority = 10
 ```
 
-1.0.4 已关闭自动激活。`trusted_auto_activation_projects` 只影响规则试测的结果。需要推荐时，这一项留空即可。Windows 默认用 `%APPDATA%/agent-workshop/config.toml`，Unix 默认用 `~/.config/agent-workshop/config.toml`。项目 `.agent-workshop.toml` 禁止自行授权。未授权项目的定义和引用其成员的用户编队最多只能 `suggest`。
+1.0.5 已关闭自动激活。`trusted_auto_activation_projects` 只影响规则试测的结果。需要推荐时，这一项留空即可。Windows 默认用 `%APPDATA%/agent-workshop/config.toml`，Unix 默认用 `~/.config/agent-workshop/config.toml`。项目 `.agent-workshop.toml` 禁止自行授权。未授权项目的定义和引用其成员的用户编队最多只能 `suggest`。
 
 如需试测历史规则，可在可信用户配置中列出项目根目录。默认留空即可。
 
@@ -68,6 +68,8 @@ trusted_auto_activation_projects = []
 在 **总览 → 批量路由回归** 添加脱敏用例与规则草稿，比较修改前后的前五候选、匹配依据和模拟决策。也可用 `agent-workshop role route-regression --input cases.json --json`。见[用例格式与计分规则](../architecture.md#批量路由回归)。旧服务缺少此操作时请使用同版本 CLI。
 
 ### 专员健康检查
+
+若用户级 `skills` 使用联接点，可在用户配置 `[roles]` 中把 `skill_link_target` 设为直接指向的本机绝对路径。确认过实际目录再配置。找不到同名目录时，检查器尝试读取 `SKILL.md` 文件头的名称。详见[检查范围](../architecture.md#按需检查专员与编队)。
 
 在 Studio **总览** 点「检查专员健康」，或运行 `agent-workshop role health --target codex --json`。检查结果区分绑定技能、资料索引、快捷入口与宿主识别。找不到某个技能时，先核对[检查范围](../architecture.md#按需检查专员与编队)和实际安装位置。
 

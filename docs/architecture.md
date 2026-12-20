@@ -80,9 +80,9 @@ jobs = true
 
 ### 推荐与手动激活
 
-`role.toml` 和 `team.toml` 共用可选的 `[activation]`。默认 `explicit` 只响应点名，不参与自动匹配。`suggest` 只显示推荐和理由，不主动询问，`auto_session` 在 1.0.4 仅试测，服务端暂停自动激活。`match_activation` 先解析同名覆盖，再按 `workspaces` 限定工作区，结合相对路径的 `file_globs` 命中、`priority` 和 `when` 与查询的匹配情况排序。客户端读取返回的 `effective_mode`，有歧义时按 `suggest` 处理。
+`role.toml` 和 `team.toml` 共用可选的 `[activation]`。默认 `explicit` 只响应点名，不参与自动匹配。`suggest` 只显示推荐和理由，不主动询问，`auto_session` 在 1.0.5 仅试测，服务端暂停自动激活。`match_activation` 先解析同名覆盖，再按 `workspaces` 限定工作区，结合相对路径的 `file_globs` 命中、`priority` 和 `when` 与查询的匹配情况排序。客户端读取返回的 `effective_mode`，有歧义时按 `suggest` 处理。
 
-用户配置中的 `[roles].trusted_auto_activation_projects` 对应代码里的 [`RolesConfig.trusted_auto_activation_projects`](../src/agent_workshop/core/config.py)，默认为空。1.0.4 只在试测规则时用到这份列表，添加项目也不会开启自动激活。需要测试旧规则时，在用户的 `config.toml` 里填项目根目录的绝对路径。插件会先规范路径，再逐一比对。不在列表里的项目专员、项目编队和引用这些成员的用户编队，最多只能得到 `suggest`。
+用户配置中的 `[roles].trusted_auto_activation_projects` 对应代码里的 [`RolesConfig.trusted_auto_activation_projects`](../src/agent_workshop/core/config.py)，默认为空。1.0.5 只在试测规则时用到这份列表，添加项目也不会开启自动激活。需要测试旧规则时，在用户的 `config.toml` 里填项目根目录的绝对路径。插件会先规范路径，再逐一比对。不在列表里的项目专员、项目编队和引用这些成员的用户编队，最多只能得到 `suggest`。
 
 #### 主模型判断与本地规则
 
@@ -126,7 +126,7 @@ CLI 与 MCP 共用 [`route_session`](../src/agent_workshop/roles/session.py)。�
 
 1. 已有会话返回 `active_sticky=true` 和最新 `active_session`。即使推荐改变，也不静默覆盖。
 2. 用户显式退出时调用 `deactivate`，普通句子中的“停止”不触发退出。当前对话再次推荐同一类型、名称和作用域的目标时返回 `suppressed=true`，不自动拉起。用户再次点名后用 `activate` 恢复。
-3. `include_context` 只用于 `route` 和 `status`。手动激活使用 `activate`，传入 `target_type` 和 `name`，省略 `include_context` 与 `auto_activate`。1.0.4 在服务端暂停自动激活。`role_session` 的 `route` 操作返回 `activated=false` 和空 `notice_banner`。`activate` 仅用于点名、确认或主动切换。路由禁止自动执行 `team_run` 或 `collab_start`。
+3. `include_context` 只用于 `route` 和 `status`。手动激活使用 `activate`，传入 `target_type` 和 `name`，省略 `include_context` 与 `auto_activate`。1.0.5 在服务端暂停自动激活。`role_session` 的 `route` 操作返回 `activated=false` 和空 `notice_banner`。`activate` 仅用于点名、确认或主动切换。路由禁止自动执行 `team_run` 或 `collab_start`。
 4. MCP `activate` 校验完整上下文后，按未压缩的完整回执（中文原文、两空格缩进）的 UTF-8 字节数判断。恰好 8,192 字节时仍返回全文，超过时，则只返回会话引用、`context_deferred=true` 和读取提示。需要完整公约与成员指令时直接用相同标识与原 `query`、`tags` 调用 `status(include_context=true)`。无需重新激活。
 
 ### 双端快捷入口
@@ -197,7 +197,7 @@ CLI 使用 `agent-workshop role route-regression --input cases.json --json`，`-
 在 Studio **总览** 点「检查专员健康」，或运行 `agent-workshop role health --json`。CLI 默认检查双端，支持 `--target codex|antigravity|all`、`--user-only`、`--plugin-dir` 和 `--codex-skills-dir`。Studio 使用 `studio_overview_action(operation="role_health", target="all")`，沿用服务端配置的目录，省略目标时只查 Antigravity。关闭 roles 模块时不可用。
 
 - 按作用域和名称检查清单、必要正文和经验格式。项目和用户同名时分别列出，标注覆盖关系。编队按项目优先解析成员，损坏的项目清单会阻止同名成员加载。可单独核对用户级定义。
-- 绑定技能只查已声明的合法名称及对应 `SKILL.md`。检查范围包括目标客户端技能目录、用户定义根下的 `skills/` 和当前项目的 `.agents/skills/`。未找到仅指已检查的目录。没有可核验的目录时标「未验证」。
+- 绑定技能优先按合法目录名查 `SKILL.md`。若没有直接匹配，在已核验的技能根目录下只查一级子目录。每个根目录最多检查 512 项，每份文件仅读取最多 8 KiB 的前置元数据，识别顶层单行 `name`。不执行 YAML、不返回正文或本机路径。唯一匹配时标 `matched_by=frontmatter`，重名报告 `collision`。目录索引只在本次检查期间复用。检查范围包括目标客户端技能目录、用户定义根下的 `skills/` 和当前项目的 `.agents/skills/`。未找到仅指已检查的目录。没有可核验的目录时标「未验证」。
 - 共享技能库可在用户配置 `[roles]` 下用 `skill_link_target` 指定一个本机物理目录的绝对路径。仅当用户 `skills` 目录的直接链接或 Windows 联接点与配置完全匹配，才只读检查该物理目录。项目配置不能授权，缺省拒绝链接。网络路径、多层跳转和目录内的链接仍受保护，不改变写入、同步或自动激活权限。
 - 资料按声明顺序编号。目录和索引分开检查。仅对已声明的普通索引文件尝试只读打开，不读正文。目录缺失时不探测其下的索引。按项报告越界、网络、链接、类型和权限问题。诊断不回显本机路径、异常原文或资料内容。
 - 双端入口复用同步器的命名、归属和摘要检查，分别报告缺失、手改、旧版无摘要和与当前定义不符。文件可用不能证明宿主已识别，宿主状态保持「未验证」。上下文另行预览，检查不会调用技能、启动会话、记录历史、写文件或触发同步。

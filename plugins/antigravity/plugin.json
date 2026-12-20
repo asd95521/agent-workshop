@@ -2,7 +2,7 @@
   "name": "agent-workshop",
   "displayName": "Agent Workshop",
   "description": "在 Agent Workshop Studio 里配置评审专员，查看任务改了哪些文件，检查项目笔记中有没有敏感信息。",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "suggestedPrompts": [
     "打开 Agent Workshop Studio，看看这个项目能用哪些专员和编队。",
     "检查我指定的任务有没有改动范围外的文件。在独立工作树里验证补丁，先不要应用。",

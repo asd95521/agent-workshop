@@ -1,6 +1,6 @@
 # Agent Workshop for Antigravity
 
-`plugin.json` 中的插件名为 `agent-workshop`，显示名为 **Agent Workshop**，版本为 `1.0.4`。插件通过本地 stdio MCP 接入隔离委派、分层记忆、专员编队、定时值守与收件箱，并提供 Studio。启动服务需要提供 `mcp serve` 的 Agent Workshop 版本。
+`plugin.json` 中的插件名为 `agent-workshop`，显示名为 **Agent Workshop**，版本为 `1.0.5`。插件通过本地 stdio MCP 接入隔离委派、分层记忆、专员编队、定时值守与收件箱，并提供 Studio。启动服务需要提供 `mcp serve` 的 Agent Workshop 版本。
 
 ## 安装
 
@@ -74,7 +74,7 @@ agent-workshop/
 
 ### 分级激活与双端快捷入口
 
-在 `role.toml` 或 `team.toml` 的可选 `[activation]` 中设置 `mode`。默认 `explicit` 仅点名激活，`suggest` 只显示推荐和理由，不主动询问，`auto_session` 在 1.0.4 仅试测，服务端暂停自动激活。项目级自动激活须由用户在 Agent Workshop 全局 `config.toml` 的 `[roles].trusted_auto_activation_projects` 中显式列出项目根目录绝对路径。未授权的项目定义和含项目成员的用户编队最多只能 `suggest`。
+在 `role.toml` 或 `team.toml` 的可选 `[activation]` 中设置 `mode`。默认 `explicit` 仅点名激活，`suggest` 只显示推荐和理由，不主动询问，`auto_session` 在 1.0.5 仅试测，服务端暂停自动激活。项目级自动激活须由用户在 Agent Workshop 全局 `config.toml` 的 `[roles].trusted_auto_activation_projects` 中显式列出项目根目录绝对路径。未授权的项目定义和含项目成员的用户编队最多只能 `suggest`。
 
 在 Studio 总览点「选择并预览快捷入口」，勾选专员或编队。默认双端、仅新增。确认前核对 Antigravity 的 `skills/` 和 `agents/`，以及 Codex 的 `~/.codex/skills`。CLI 可先运行 `agent-workshop role sync-preview --select role:user:reader --json`。更新要选 `--mode update`，清理过期文件须单独预览并再次确认。详见[选择性同步](../../docs/architecture.md#选择性同步)。
 

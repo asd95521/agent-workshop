@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import stat
 from collections import Counter
 from pathlib import Path
@@ -56,11 +57,61 @@ def _user_skills(directory: Path, allowed: Path | None) -> Path:
     return allowed
 
 
-def _skill(name: str, directories: dict[str, Path], allowed: Path | None) -> dict[str, str]:
-    # Check only an explicitly declared name. A client may have additional search roots.
+def _declared_name(path: Path) -> str | None:
+    """Read a bounded, flat name from a front matter block. Never execute YAML."""
+    with path.open("rb") as stream:
+        left = 8192
+        first = stream.readline(left + 1)
+        if first.removeprefix(b"\xef\xbb\xbf").rstrip(b"\r\n") != b"---":
+            return None
+        left -= len(first)
+        name = None
+        while left > 0:
+            line = stream.readline(left + 1)
+            left -= len(line)
+            if not line or left < 0:
+                return None
+            if line.rstrip(b"\r\n") == b"---":
+                return name
+            if re.match(rb"^name\s*:", line):
+                if name is not None:
+                    return None
+                match = re.fullmatch(
+                    rb"""name\s*:\s*(["']?)([a-z0-9][a-z0-9_-]{0,63})\1(?:[ \t]+#[^\r\n]*)?\s*""", line,
+                )
+                if not match:
+                    return None
+                name = match[2].decode("ascii")
+    return None
+
+
+def _declared_skills(directory: Path) -> Counter[str]:
+    """Confine fallback discovery to direct, ordinary children of a verified root."""
+    result: Counter[str] = Counter()
+    for i, child in enumerate(directory.iterdir()):
+        if i >= 512:
+            raise RolesError("Skill catalog limit exceeded.")
+        if child.name.startswith("."):
+            continue
+        try:
+            path = child / "SKILL.md"
+            if studio._check_real_file(path):
+                name = _declared_name(path)
+                if name:
+                    result[name] += 1
+        except (OSError, RolesError, ValueError):
+            # A linked or unreadable sibling is never evidence for a binding.
+            continue
+    return result
+
+
+def _skill(
+    name: str, directories: dict[str, Path], allowed: Path | None, catalogs: dict[Path, Counter[str]],
+) -> dict[str, str]:
+    # Preserve the direct lookup without parsing ordinary skill files.
     if not is_valid_definition_name(name):
         return {"status": "invalid"}
-    checked = False
+    roots = {}
     issue = None
     for source, directory in directories.items():
         try:
@@ -71,14 +122,32 @@ def _skill(name: str, directories: dict[str, Path], allowed: Path | None) -> dic
                 directory = _user_skills(directory, allowed)
             if not studio._check_real_dir(directory, "skills"):
                 continue
-            checked = True
             if studio._check_real_file(directory / name / "SKILL.md"):
                 return {"status": "ok", "source": source, "name": name}
+            roots[directory] = source
         except PermissionError:
             issue = "denied"
         except (RolesError, OSError, ValueError):
             issue = "unsafe"
-    return {"status": issue or ("missing" if checked else "unverified"), "name": name}
+    matches = []
+    for directory, source in roots.items():
+        try:
+            if directory not in catalogs:
+                catalogs[directory] = _declared_skills(directory)
+        except PermissionError:
+            issue = "denied"
+            continue
+        except (OSError, RolesError, ValueError):
+            issue = "unverified"
+            continue
+        count = catalogs[directory][name]
+        if count > 1 or (count and matches):
+            return {"status": "collision", "name": name}
+        if count:
+            matches.append(source)
+    if matches:
+        return {"status": "ok", "source": matches[0], "name": name, "matched_by": "frontmatter"}
+    return {"status": issue or ("missing" if roots else "unverified"), "name": name}
 
 
 def _shortcut_status(path: Path, shortcut: studio._Shortcut, slug: str, agent: bool) -> str:
@@ -126,6 +195,7 @@ def check_role_health(
     counts = Counter(slug for slug, _ in entries)
     shortcuts = {(s.kind, s.definition["scope"], s.definition["name"]): (slug, s) for slug, s in entries}
     rows = []
+    catalogs: dict[Path, Counter[str]] = {}
     for item in definitions:
         entry = shortcuts.get((item.kind, item.scope, item.name))
         for client, (root, status) in clients.items():
@@ -137,7 +207,7 @@ def check_role_health(
                 directories["project"] = project / ".agents" / "skills"
             if isinstance(item.spec, RoleSpec):
                 for position, name in enumerate(item.spec.skills, 1):
-                    evidence = _skill(name, directories, cfg.roles.skill_link_target)
+                    evidence = _skill(name, directories, cfg.roles.skill_link_target, catalogs)
                     item.add("skill", client=client, position=position, **evidence)
 
             checks = ("shortcut_skill",) if client == "codex" else ("shortcut_skill", "shortcut_agent")

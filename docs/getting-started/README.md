@@ -49,7 +49,7 @@ agent-workshop --version
 
 You can also run `.\.venv\Scripts\agent-workshop.exe` directly. Windows reads the user configuration from `%APPDATA%/agent-workshop/config.toml` and stores runtime data under `%LOCALAPPDATA%/agent-workshop/`.
 
-On both platforms, expect `agent-workshop 1.0.4`. If you see a different version, check that the executable is inside the environment you just created.
+On both platforms, expect `agent-workshop 1.0.5`. If you see a different version, check that the executable is inside the environment you just created.
 
 ### Existing installations
 

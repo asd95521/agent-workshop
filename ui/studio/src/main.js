@@ -1,6 +1,6 @@
 import { App, applyDocumentTheme, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps";
 
-const app = new App({ name: "Agent Workshop Studio", version: "1.0.4" }, {});
+const app = new App({ name: "Agent Workshop Studio", version: "1.0.5" }, {});
 const byId = (id) => document.getElementById(id);
 const field = (form, name) => form.elements.namedItem(name);
 const splitLines = (value) => value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -2768,7 +2768,8 @@ function healthResult(report) {
   const checkRow = (item) => {
     const label = [item.client && clientLabel(item.client), healthChecks[item.check] || item.check,
       item.position && `#${item.position}`, item.name, item.scope && scopeText(item.scope),
-      { client: "客户端目录", project: "项目技能目录", user: "用户技能目录" }[item.source]]
+      { client: "客户端目录", project: "项目技能目录", user: "用户技能目录" }[item.source],
+      item.matched_by === "frontmatter" && "按声明名匹配"]
       .filter(Boolean).join(" · ");
     return `<li><span>${escapeHtml(label)}</span>${healthBadge(item.status)}</li>`;
   };

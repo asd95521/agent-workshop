@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-workshop"
-version = "1.0.4"
+version = "1.0.5"
 description = "Agent Workshop is a CLI and MCP server for project reviewers and scheduled Git checks."
 readme = "README.md"
 # Source installs only. The public registry has unrelated distributions with similar names.

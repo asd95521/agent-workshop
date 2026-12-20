@@ -94,7 +94,7 @@ def _matches_glob(path: str, pattern: str) -> bool:
     return len(parts) in offsets
 
 
-# Release gate. No request, project setting or client shortcut can enable it in 1.0.4.
+# Release gate. No request, project setting or client shortcut can enable it in 1.0.5.
 AUTO_ACTIVATION_ENABLED = False
 
 

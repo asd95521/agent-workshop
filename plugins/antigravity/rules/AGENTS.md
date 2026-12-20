@@ -21,7 +21,7 @@
 
 ### 常驻协作与显式退出
 
-`role.toml` 和 `team.toml` 可选配 `[activation]`。默认 `explicit` 仅响应点名，`suggest` 只显示推荐和理由，不主动询问，`auto_session` 在 1.0.4 仅试测，服务端暂停自动激活。用 `workspaces` 限定工作区，`file_globs` 匹配项目相对路径，`when` 描述适用任务，`priority` 调整候选优先级。
+`role.toml` 和 `team.toml` 可选配 `[activation]`。默认 `explicit` 仅响应点名，`suggest` 只显示推荐和理由，不主动询问，`auto_session` 在 1.0.5 仅试测，服务端暂停自动激活。用 `workspaces` 限定工作区，`file_globs` 匹配项目相对路径，`when` 描述适用任务，`priority` 调整候选优先级。
 
 项目级自动激活须由用户在 Agent Workshop 全局 `config.toml` 的 `[roles].trusted_auto_activation_projects` 中显式列出项目根目录绝对路径。禁止项目自行授权。未授权的项目定义和含项目成员的用户编队最多只能 `suggest`。
 

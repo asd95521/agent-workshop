@@ -45,7 +45,7 @@ For `role_session`, send `action`, `client_id`, `session_handle` and the absolut
 
 The local matcher and the host assistant share responsibility. The assistant reads the original request and proposes an intent. [`route_session`](../../src/agent_workshop/roles/session.py) checks local evidence, respects existing sessions and produces the receipt.
 
-| `[activation]` mode | Behavior in 1.0.4 |
+| `[activation]` mode | Behavior in 1.0.5 |
 | --- | --- |
 | `explicit` | Default. Only manual selection. |
 | `suggest` | Eligible for a recommendation after the host and local rules agree. |
@@ -83,7 +83,7 @@ When editing `LESSONS.md`, keep the `lessons_hash` returned with the original `s
 
 A `lessons_conflict` error means none of the submitted fields were saved. Studio keeps the draft and opens a merge editor based on the latest file. Review the changed lines, merge the draft and explicitly save again. With an older server that returns no hash, Studio leaves the lessons document read-only. Keep a copy of unsaved work before closing the editor.
 
-**Read-only health check.** Run `agent-workshop role health --json` for both clients, or add `--user-only` or `--target codex` to limit the scope. In Studio choose the health check in Overview. Expand a row to inspect manifests, documents, team references, declared skills, knowledge directories and index readability, and each shortcut. Skill discovery covers only the selected client's skills directory, the user definitions root's `skills/` and the project's `.agents/skills/`. Client recognition remains unverified. The check neither runs skills nor reads manual contents.
+**Read-only health check.** Run `agent-workshop role health --json` for both clients, or add `--user-only` or `--target codex` to limit the scope. In Studio choose the health check in Overview. Expand a row to inspect manifests, documents, team references, declared skills, knowledge directories and index readability, and each shortcut. Skill discovery covers only the selected client's skills directory, the user definitions root's `skills/` and the project's `.agents/skills/`. If there is no matching folder, discovery checks only the bounded front matter of direct children for a unique declared name. For a shared user skills link, pin the physical directory with `skill_link_target` under `[roles]` in the user configuration. See [path checks](../architecture.md#按需检查专员与编队). Client recognition remains unverified. The check does not execute skills.
 
 **Compare routing rules.** Run `agent-workshop role route-regression --input cases.json --json` or use the batch tool in Studio Overview. Supply synthetic examples and optional activation edits as [described in the routing example](../architecture.md#批量路由回归). Without an intent the report shows rules only. Omit expectations to inspect differences without scoring a case. No live session or history is accessed. The comparison never activates a specialist or saves a rule.
 

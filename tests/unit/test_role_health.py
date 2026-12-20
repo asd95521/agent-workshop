@@ -222,6 +222,50 @@ class RoleHealthTests(unittest.TestCase):
             with self.assertRaisesRegex(ConfigError, "skill_link_target"):
                 load_config(config_path=config)
 
+    def test_declared_skill_name_is_local_bounded_and_unique(self):
+        from agent_workshop.mcp_server import health
+
+        create_role("reader", skills=["reference", "alias", "duplicate", "incomplete"], **self.roots)
+        self.install()
+        common = self.user / "skills"
+        for folder, body in (
+            ("reference", b"unchanged"),
+            ("folder", b"\xef\xbb\xbf---\r\nname: 'alias' # index\r\n---\r\nprivate note"),
+            ("another", b'---\nname: "duplicate"\n---\n'),
+            ("third", b"---\nname: duplicate\n---\n"),
+            ("bad", b"---\nname: incomplete\n" + b"x" * 8200 + b"\n---\n"),
+        ):
+            (common / folder).mkdir(parents=True)
+            (common / folder / "SKILL.md").write_bytes(body)
+        with patch.object(health, "_declared_skills", wraps=health._declared_skills) as scan:
+            result = self.report()
+        self.assertEqual(sum(c.args[0] == common for c in scan.call_args_list), 1)
+        row = self.row(result, "reader")
+        self.assertEqual(self.status(row, "skill", client="codex"),
+                         ["ok", "ok", "collision", "missing"])
+        self.assertEqual(self.status(row, "skill", matched_by="frontmatter"), ["ok", "ok"])
+        self.assertNotIn("private note", json.dumps(result))
+        (common / "folder/SKILL.md").write_bytes(b"---\nname: alias\nname: second\n---\n")
+        self.assertEqual(self.status(self.row(self.report(), "reader"), "skill", position=2),
+                         ["missing", "missing"])
+
+    def test_header_lookup_never_uses_linked_siblings_or_body_text(self):
+        create_role("reader", skills=["alias"], **self.roots)
+        self.install()
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "SKILL.md").write_bytes(b"---\nname: alias\n---\n")
+        self.link(self.skills / "redirect", outside)
+        for folder, body in (
+            ("body", b"---\nname: another\n---\nname: alias\n"),
+            ("nested", b"---\nsection:\n  name: alias\n---\n"),
+            ("unfinished", b"---\nname: alias\n"),
+            ("plain", b"name: alias\n"),
+        ):
+            (self.skills / folder).mkdir()
+            (self.skills / folder / "SKILL.md").write_bytes(body)
+        self.assertEqual(self.status(self.row(self.report(), "reader"), "skill"), ["missing"] * 2)
+
     def test_client_health_uses_the_same_scoped_names_and_integrity_as_sync(self):
         create_role("review", scope="user", **self.roots)
         create_team("review", scope="user", members=["review"], **self.roots)

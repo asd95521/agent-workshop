@@ -1091,13 +1091,13 @@ reply = () => ({context:"not_checked", clients:{codex:{status:"ok",recognition:"
     antigravity:{status:"missing",recognition:"unverified"}}, attention:1, items:[
     {name:"ok-role",scope:"project",kind:"role",status:"ok",checks:[]},
     {name:"<reader>",scope:"user",kind:"role",shadowed:true,status:"attention",checks:[
-      {check:"index",position:1,status:"missing"},{check:"skill",name:"<manual>",client:"codex",status:"ok"},
+      {check:"index",position:1,status:"missing"},{check:"skill",name:"<manual>",client:"codex",status:"ok",matched_by:"frontmatter"},
       {check:"shortcut_agent",client:"antigravity",status:"client_missing"}]}]});
 await byId("role-health").onclick();
 assert.deepEqual(calls.at(-1),{name:"studio_overview_action",arguments:{...roots,operation:"role_health",target:"all"}});
 const html = byId("health-result").innerHTML;
 for (const label of ["未验证","上下文 · 未检查","资料索引 · #1","Codex","Antigravity","&lt;reader&gt;",
-                     "&lt;manual&gt;","被项目同名定义覆盖","未找到客户端目录"]) assert.ok(html.includes(label), label);
+                     "&lt;manual&gt;","按声明名匹配","被项目同名定义覆盖","未找到客户端目录"]) assert.ok(html.includes(label), label);
 assert.ok(html.indexOf("&lt;reader&gt;") < html.indexOf("ok-role"));
 snapshot.modules.roles = false;
 renderOverview();

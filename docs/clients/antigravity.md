@@ -63,6 +63,8 @@
 
 ### 专员健康检查
 
+若用户级 `skills` 使用联接点，可在用户配置 `[roles]` 中把 `skill_link_target` 设为直接指向的本机绝对路径。确认过实际目录再配置。找不到同名目录时，检查器尝试读取 `SKILL.md` 文件头的名称。详见[检查范围](../architecture.md#按需检查专员与编队)。
+
 在 Studio **总览** 点「检查专员健康」，展开查看编队成员、资料和两类入口。也可用 `agent-workshop role health --target antigravity --json`。工作区安装可加 `--plugin-dir .agents/plugins/agent-workshop`。检查结果和范围见[按需检查专员与编队](../architecture.md#按需检查专员与编队)。
 
 ### 预览上下文
@@ -96,7 +98,7 @@
 
 ### 常驻协作与纠错
 
-在 `role.toml` 或 `team.toml` 的可选 `[activation]` 中设置 `mode`。默认 `explicit` 仅点名激活，`suggest` 只显示推荐和理由，不主动询问，`auto_session` 在 1.0.4 仅试测，服务端暂停自动激活。可按 `workspaces`、`file_globs` 和 `when` 匹配任务，用 `priority` 调整优先级。项目级自动激活需用户在 Agent Workshop 全局 `config.toml` 的 `[roles].trusted_auto_activation_projects` 中显式列出项目根目录绝对路径。未授权项目的定义和含项目成员的用户编队最多只能 `suggest`。
+在 `role.toml` 或 `team.toml` 的可选 `[activation]` 中设置 `mode`。默认 `explicit` 仅点名激活，`suggest` 只显示推荐和理由，不主动询问，`auto_session` 在 1.0.5 仅试测，服务端暂停自动激活。可按 `workspaces`、`file_globs` 和 `when` 匹配任务，用 `priority` 调整优先级。项目级自动激活需用户在 Agent Workshop 全局 `config.toml` 的 `[roles].trusted_auto_activation_projects` 中显式列出项目根目录绝对路径。未授权项目的定义和含项目成员的用户编队最多只能 `suggest`。
 
 首轮或切换任务时仅调用一次 `role_session(action="route", auto_activate=false, client_id=..., session_handle=..., project_root=..., query=..., paths=..., tags=[...], include_context=false)`。同一任务的普通追问不重复路由。`query` 逐字使用本轮用户原话，不摘要、不改写、不补词。沿用稳定会话标识。`role_session` 和 `studio_open` 必须显式传当前项目根目录的绝对路径 `project_root`，不得用 `.` 或插件目录。`paths` 只传本轮明确相关的项目相对路径。当前对话主模型自行判断，不额外调用模型。只传一个路由标签，确需专员或编队时用 `route:role:<name>` 或 `route:team:<name>`，仅提及、明确排除、不确定、无需时分别用 `route:mention`、`route:excluded`、`route:uncertain`、`route:none`。引用、排版、通用后缀或同名词不足以推荐。显示一行 `route_summary`，仅在推荐时说明与任务相关的理由，不主动询问是否启动。失败或该调用却未调用时明确标注，不推断命中。自动激活已关闭，仅用户明确点名要求激活或主动确认后才手动激活。严禁自动执行 `team_run` 或 `collab_start`。
 

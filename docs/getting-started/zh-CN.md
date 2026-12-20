@@ -49,7 +49,7 @@ agent-workshop --version
 
 也可以跳过激活，直接用 `.\.venv\Scripts\agent-workshop.exe`。客户端配置里要填完整路径。Windows 用户配置在 `%APPDATA%/agent-workshop/config.toml`，运行数据在 `%LOCALAPPDATA%/agent-workshop/`。
 
-两种系统都应显示 `agent-workshop 1.0.4`。如果看到其他版本，先检查命令路径是否指向刚创建的虚拟环境。
+两种系统都应显示 `agent-workshop 1.0.5`。如果看到其他版本，先检查命令路径是否指向刚创建的虚拟环境。
 
 ### 已有其他安装时
 

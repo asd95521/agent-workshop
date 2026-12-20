@@ -4,6 +4,11 @@ This file describes the source tree. Version numbers identify the code and plugi
 
 ## Unreleased
 
+## 1.0.5
+
+- Check a pinned, physical user skill root behind a local junction. Retain the link restrictions for nested paths, other directories and write operations.
+- Resolve skill folder aliases by a unique name in bounded SKILL.md front matter. Report collisions and identify name matches in Studio.
+
 ## 1.0.4
 
 - Keep the existing approval gates and manual activation. Recognize explicit targets corroborated by the original request and expose the Studio entry point in both clients.
