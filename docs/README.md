@@ -24,4 +24,4 @@ Start with the [release review example](../examples/README.md). It runs without 
 
 ## Reference
 
-[CLI and MCP tools](reference/operations.md) · [架构与配置](architecture.md) · [Security](../SECURITY.md) · [Contributing](../CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [分阶段开发计划](DEVELOPMENT_PLAN.zh-CN.md) · [离线 token 检查](guides/token-budget.md)
+[CLI and MCP tools](reference/operations.md) · [架构与配置](architecture.md) · [Security](../SECURITY.md) · [Contributing](../CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [分阶段开发计划](DEVELOPMENT_PLAN.zh-CN.md) · [离线 token 检查](guides/token-budget.md) · [专员能力考核](guides/assessment.md)

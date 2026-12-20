@@ -211,3 +211,82 @@ class AssessmentTests(unittest.TestCase):
         self.assertEqual(result["mean_point_change"], -25)
         self.assertEqual(result["cases"][changed["id"]]["reasons"], ["different_materials"])
         self.assertEqual(result["cases"][removed["id"]]["reasons"], ["candidate_missing"])
+
+    @staticmethod
+    def cost(inputs=500, outputs=100, counter="mock"):
+        return {"source": "synthetic", "counter": counter, "input": inputs, "output": outputs}
+
+    def test_known_usage_has_its_own_denominator(self):
+        records = self.complete()
+        pair = records["cases"]["field-change"]
+        pair["plain"]["usage"] = self.cost()
+        pair["specialist"]["usage"] = self.cost(360, 120)
+        mixed = records["cases"]["retry-policy"]
+        mixed["plain"]["usage"] = self.cost()
+        mixed["specialist"]["usage"] = self.cost(counter="different")
+        result = exam.score(self.bank, records, self.grade(records))
+        self.assertEqual(result["valid"], 3)
+        self.assertEqual(result["tokens"]["valid"], 1)
+        self.assertEqual(result["tokens"]["groups"][0]["change_percent"], -20)
+        self.assertEqual(result["cases"]["field-change"]["tokens"]["output"]["delta"], 20)
+        self.assertEqual(result["cases"]["retry-policy"]["tokens"]["status"], "incompatible")
+        self.assertEqual(result["cases"]["optional-field"]["tokens"]["status"], "unknown")
+
+    def test_only_compare_measured_matched_specialists(self):
+        first, second = self.versions()
+        for i, key in enumerate(first["cases"]):
+            first["cases"][key]["specialist"]["usage"] = self.cost(counter=f"mock-{i}")
+            second["cases"][key]["specialist"]["usage"] = self.cost(300, 150, f"mock-{i}")
+        second["cases"]["optional-field"]["unseen"] = False
+        result = exam.compare((self.bank, first, self.grade(first)),
+                              (self.bank, second, self.grade(second)))
+        self.assertEqual(result["tokens"]["valid"], 2)
+        self.assertEqual([g["delta"] for g in result["tokens"]["groups"]], [-150, -150])
+        self.assertNotIn("tokens", result["cases"]["optional-field"])
+
+    def test_budget_and_bad_counts(self):
+        records = self.complete()
+        row = records["cases"]["retry-policy"]["plain"]
+        for wrong in (self.cost(-1), self.cost(True), self.cost(0, 0), self.cost(1.2),
+                      {**self.cost(), "source": "guess"}):
+            row["usage"] = wrong
+            with self.assertRaises(exam.Invalid):
+                exam.review_sheet(self.bank, records)
+        row["usage"] = self.cost(2000, 1)
+        result = exam.score(self.bank, records, self.grade(records))
+        self.assertEqual(result["cases"]["retry-policy"]["reasons"], ["budget_exceeded"])
+        self.assertEqual(result["tokens"]["valid"], 0)
+
+    def test_cli_flow_and_fail_closed(self):
+        import subprocess
+
+        def cli(*args, code=0):
+            command = [sys.executable, "-I", "-B", str(ROOT / "scripts/assess_roles.py")]
+            result = subprocess.run([*command, *args], cwd=self.work, capture_output=True,
+                                    timeout=30, check=False)
+            self.assertEqual(result.returncode, code, result.stderr)
+            self.assertNotIn(b"response-", result.stdout)
+            return json.loads(result.stdout)
+
+        bank = ROOT / "examples/assessment.json"
+        first, second = self.versions()
+        for name, records, count in [("first", first, 600), ("second", second, 450)]:
+            folder = self.work / name
+            for pair in records["cases"].values():
+                pair["specialist"]["usage"] = self.cost(count, 150)
+            self.assertEqual(cli("prepare", bank, "--role-dir", self.role, "--out", folder)["cases"], 3)
+            self.assertEqual(cli("score", bank, folder)["valid"], 0)
+            record = folder / "records.json"
+            record.write_text(json.dumps(records), encoding="utf-8")
+            self.assertEqual(cli("blind", bank, folder)["eligible"], 3)
+            cli("blind", bank, folder, code=2)
+            sheet = folder / "review.json"
+            self.assertEqual(exam.load(sheet), exam.review_sheet(self.bank, records))
+            sheet.write_text(json.dumps(self.grade(records)), encoding="utf-8")
+            self.assertEqual(cli("score", bank, folder)["valid"], 3)
+        report = cli("compare", bank, self.work / "first", self.work / "second")
+        self.assertEqual(report["mean_point_change"], 0)
+        self.assertEqual(report["tokens"]["groups"][0]["change_percent"], -20)
+        record.write_text("{malformed-private-record", encoding="utf-8")
+        failure = cli("score", bank, self.work / "second", code=2)
+        self.assertNotIn("private-record", json.dumps(failure))

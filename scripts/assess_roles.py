@@ -111,7 +111,7 @@ def blank(task):
     return {
         "task_hash": fingerprint(task), "session": "", "model": "", "reasoning": "",
         "tools": "", "budget": None, "lessons": [], "answer": "", "citations": [],
-        "limits": "",
+        "limits": "", "usage": None,
     }
 
 
@@ -153,6 +153,53 @@ def string_list(values):
     require(len(set(values)) == len(values), "duplicate list entry")
 
 
+def usage_of(row):
+    usage = row.get("usage")
+    if usage is None:
+        return None
+    fields(usage, ("source", "counter", "input", "output"))
+    require(usage["source"] in ("client", "provider", "synthetic"), "invalid usage source")
+    identifier(usage["counter"])
+    for key in ("input", "output"):
+        count = usage[key]
+        require(type(count) is int and 0 <= count <= 10**12, "invalid token count")
+    require(usage["input"] + usage["output"] > 0, "use null for unavailable usage")
+    return usage
+
+
+def token_delta(a, b):
+    before, after = usage_of(a), usage_of(b)
+    if before is None or after is None:
+        return {"status": "unknown"}
+    if any(before[k] != after[k] for k in ("source", "counter")):
+        return {"status": "incompatible"}
+    counts = {key: {} for key in ("input", "output", "total")}
+    for key, values in counts.items():
+        for label, usage in (("before", before), ("after", after)):
+            values[label] = usage[key] if key != "total" else usage["input"] + usage["output"]
+        values["delta"] = values["after"] - values["before"]
+    return {"status": "compared", "source": before["source"], "counter": before["counter"],
+            **counts}
+
+
+def token_summary(rows):
+    groups = {}
+    for row in rows:
+        cost = row["tokens"]
+        if cost["status"] != "compared":
+            continue
+        group = groups.setdefault((cost["source"], cost["counter"]), {
+            "source": cost["source"], "counter": cost["counter"], "samples": 0,
+            "before": 0, "after": 0, "delta": 0,
+        })
+        group["samples"] += 1
+        for field in ("before", "after", "delta"):
+            group[field] += cost["total"][field]
+    for group in groups.values():
+        group["change_percent"] = round(100 * group["delta"] / group["before"], 2)
+    return {"valid": sum(g["samples"] for g in groups.values()), "groups": list(groups.values())}
+
+
 def classify(task, pair, used):
     fields(pair, (*SIDES, "isolated", "unseen"))
     for key in ("isolated", "unseen"):
@@ -161,15 +208,19 @@ def classify(task, pair, used):
     answered = True
     for side in SIDES:
         row = pair[side]
-        fields(row, blank(task))
+        require(isinstance(row, dict), "invalid response")
+        fields({"usage": None, **row}, blank(task))
+        usage = usage_of(row)
         if row["task_hash"] != fingerprint(task):
             reasons.append("different_materials")
-        if not row["answer"]:
+        if row["answer"] == "":
             answered = False
             continue
         for key in ("session", "model", "reasoning", "tools", "answer", "limits"):
             text(row[key])
         require(type(row["budget"]) is int and row["budget"] > 0, "invalid token budget")
+        if usage and usage["input"] + usage["output"] > row["budget"]:
+            reasons.append("budget_exceeded")
         string_list(row["lessons"])
         string_list(row["citations"])
         if not set(row["citations"]).issubset(task["materials"]):
@@ -212,7 +263,10 @@ def blinded(pair):
 
 
 def review_sheet(bank, records):
-    issues = inspect_records(bank, records)
+    return _sheet(bank, records, inspect_records(bank, records))
+
+
+def _sheet(bank, records, issues):
     sheet = {"run_hash": fingerprint(records), "rubric": RUBRIC.copy(), "cases": {}}
     for task in bank["cases"]:
         key = task["id"]
@@ -252,7 +306,7 @@ def mean(values):
 
 def score(bank, records, review=None):
     issues = inspect_records(bank, records)
-    template = review_sheet(bank, records)
+    template = _sheet(bank, records, issues)
     if review is None:
         review = template
     fields(review, template)
@@ -273,6 +327,7 @@ def score(bank, records, review=None):
             row.update(status="not_assessed", reasons=["pending_review"])
             continue
         row.update(status="assessed", scores=scores,
+                   tokens=token_delta(pair["plain"], pair["specialist"]),
                    delta=scores["specialist"]["points"] - scores["plain"]["points"])
     valid = [row for row in results.values() if row["status"] == "assessed"]
     return {
@@ -280,6 +335,7 @@ def score(bank, records, review=None):
         "run_hash": template["run_hash"], "valid": len(valid), "total": len(results),
         "mean_points": {s: mean([row["scores"][s]["points"] for row in valid]) for s in SIDES},
         "mean_delta": mean([row["delta"] for row in valid]), "cases": results,
+        "tokens": token_summary(valid),
     }
 
 
@@ -328,6 +384,7 @@ def compare(baseline, candidate):
         row.update(
             status="compared", baseline=prev["points"], candidate=curr["points"],
             point_change=curr["points"] - prev["points"], dimension_changes=diffs,
+            tokens=token_delta(first["specialist"], second["specialist"]),
             regressions=[k for k, delta in diffs.items() if delta < 0],
             baseline_lift=a["delta"], candidate_lift=b["delta"],
             lift_change=b["delta"] - a["delta"],
@@ -340,7 +397,7 @@ def compare(baseline, candidate):
         "mean_point_change": mean([row["point_change"] for row in matched]),
         "mean_lift_change": mean([row["lift_change"] for row in matched]),
         "regressed_cases": [key for key, row in results.items() if row.get("regressions")],
-        "cases": results,
+        "tokens": token_summary(matched), "cases": results,
     }
 
 

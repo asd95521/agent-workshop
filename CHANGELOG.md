@@ -4,6 +4,8 @@ This file describes the source tree. Version numbers identify the code and plugi
 
 ## Unreleased
 
+- Prepare offline specialist assessments, collect blinded human reviews and compare matched cases and recorded token usage. The script does not run a model or change client behavior.
+
 ## 1.0.5
 
 - Check a pinned, physical user skill root behind a local junction. Retain the link restrictions for nested paths, other directories and write operations.
