@@ -63,6 +63,7 @@ class SecretGuardConfig:
 @dataclass(frozen=True)
 class RolesConfig:
     trusted_auto_activation_projects: tuple[str, ...] = ()
+    skill_link_target: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -220,6 +221,15 @@ def is_local_absolute_path(value: str) -> bool:
     )
 
 
+def _skill_link_target(value: Any) -> Path | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not is_local_absolute_path(value) or Path(value).parent == Path(value):
+        raise ConfigError("roles.skill_link_target must be a local absolute directory below a drive root.")
+    # Do not resolve here: the health check verifies every component before use.
+    return Path(value)
+
+
 def _trusted_projects(value: Any) -> tuple[str, ...]:
     name = "roles.trusted_auto_activation_projects"
     projects: dict[Path, None] = {}
@@ -333,6 +343,7 @@ def load_config(
                 ("collab", "extra_args"),
                 ("secret_guard", "ignore_paths"),
                 ("roles", "trusted_auto_activation_projects"),
+                ("roles", "skill_link_target"),
             ):
                 if key in _require_table(project, section):
                     raise ConfigError(
@@ -463,6 +474,7 @@ def load_config(
         loaded_files=tuple(loaded_files),
         modules=ModulesConfig(**_parse_module_values(merged)),
         roles=RolesConfig(
+            skill_link_target=_skill_link_target(_require_table(merged, "roles").get("skill_link_target")),
             trusted_auto_activation_projects=_trusted_projects(
                 _require_table(merged, "roles").get("trusted_auto_activation_projects", ())
             ),

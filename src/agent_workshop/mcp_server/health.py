@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import os
+import stat
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from agent_workshop.core.config import AppConfig
+from agent_workshop.core.config import AppConfig, is_local_absolute_path
 from agent_workshop.roles import (
     RoleSpec, RolesError, TeamSpec, inspect_definitions, is_valid_definition_name,
     role_to_dict, team_to_dict,
@@ -33,7 +35,28 @@ def _client(client: str, override: Path | None) -> tuple[Path | None, str]:
         return None, "unsafe"
 
 
-def _skill(name: str, directories: dict[str, Path]) -> dict[str, str]:
+def _user_skills(directory: Path, allowed: Path | None) -> Path:
+    """Accept one pinned, direct user-level link, never traverse the link itself."""
+    if allowed is None or not studio._check_real_dir(directory.parent, "user"):
+        return directory
+    try:
+        info = os.lstat(directory)
+    except FileNotFoundError:
+        return directory
+    junction = getattr(info, "st_reparse_tag", 0) == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
+    if not stat.S_ISLNK(info.st_mode) and not junction:
+        return directory
+
+    target = os.readlink(directory)
+    if os.name == "nt" and target.startswith("\\\\?\\") and target[5:7] == ":\\":
+        target = target[4:]
+    if (not is_local_absolute_path(target) or Path(target) != allowed
+            or not studio._check_real_dir(allowed, "shared skills")):
+        raise RolesError("Unverified user skills link.")
+    return allowed
+
+
+def _skill(name: str, directories: dict[str, Path], allowed: Path | None) -> dict[str, str]:
     # Check only an explicitly declared name. A client may have additional search roots.
     if not is_valid_definition_name(name):
         return {"status": "invalid"}
@@ -44,6 +67,8 @@ def _skill(name: str, directories: dict[str, Path]) -> dict[str, str]:
             if directory.as_posix().startswith("//"):
                 issue = "network"
                 continue
+            if source == "user":
+                directory = _user_skills(directory, allowed)
             if not studio._check_real_dir(directory, "skills"):
                 continue
             checked = True
@@ -112,7 +137,8 @@ def check_role_health(
                 directories["project"] = project / ".agents" / "skills"
             if isinstance(item.spec, RoleSpec):
                 for position, name in enumerate(item.spec.skills, 1):
-                    item.add("skill", client=client, position=position, **_skill(name, directories))
+                    evidence = _skill(name, directories, cfg.roles.skill_link_target)
+                    item.add("skill", client=client, position=position, **evidence)
 
             checks = ("shortcut_skill",) if client == "codex" else ("shortcut_skill", "shortcut_agent")
             for check in checks:

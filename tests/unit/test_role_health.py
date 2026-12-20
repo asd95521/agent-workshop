@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import tempfile
 import unittest
@@ -10,7 +11,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
-from agent_workshop.core.config import AppConfig, SecretGuardConfig
+from agent_workshop.core.config import AppConfig, ConfigError, SecretGuardConfig, load_config
 from agent_workshop.mcp_server.health import check_role_health
 from agent_workshop.mcp_server.studio import sync_client_shortcuts
 from agent_workshop.roles import create_role, create_team, load_role, update_role
@@ -173,6 +174,53 @@ class RoleHealthTests(unittest.TestCase):
         self.assertEqual(self.status(row, "shortcut_skill"), ["ok", "ok"])
         self.assertEqual(result["context"], "not_checked")
         self.assertTrue(all(item["recognition"] == "unverified" for item in result["clients"].values()))
+
+    @staticmethod
+    def link(link, target):
+        link.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            link.symlink_to(target, target_is_directory=True)
+        except OSError as exc:
+            if os.name != "nt" or exc.winerror != 1314:
+                raise
+            import _winapi
+            _winapi.CreateJunction(str(target), str(link))
+
+    def test_user_skill_link_requires_pinned_physical_directory(self):
+        create_role("reader", skills=["manual", "nested", "missing"], **self.roots)
+        self.install()
+        shared = self.root / "shared"
+        (shared / "manual").mkdir(parents=True)
+        (shared / "manual/SKILL.md").write_bytes(b"manual")
+        self.link(self.user / "skills", shared)
+        self.link(shared / "nested", shared / "manual")
+        config = self.root / "settings.toml"
+        for pin, want in ((None, "unsafe"), (self.root / "wrong", "unsafe"), (shared, "ok")):
+            config.write_text("[roles]\n" + (f'skill_link_target = "{pin.as_posix()}"' if pin else ""),
+                              encoding="utf8")
+            self.cfg = load_config(config_path=config)
+            row = self.row(self.report(), "reader")
+            self.assertEqual(self.status(row, "skill", position=1), [want] * 2)
+            self.assertEqual(self.status(row, "skill", position=2), ["unsafe"] * 2)
+        self.assertEqual(self.status(row, "skill", position=3), ["missing"] * 2)
+        self.link(self.skills / "manual", shared / "manual")
+        self.link(self.project / ".agents/skills", shared)
+        self.assertEqual(self.status(self.row(self.report(), "reader"), "skill", position=1),
+                         ["ok", "ok"])  # Evidence must still come from the user root.
+        self.assertEqual(self.status(self.row(self.report(), "reader"), "skill", source="user"),
+                         ["ok", "ok"])
+
+    def test_project_cannot_pin_a_skill_directory_or_redirect_scans(self):
+        self.project.mkdir()
+        project_config = self.project / ".agent-workshop.toml"
+        project_config.write_text(f'[roles]\nskill_link_target = "{self.root.as_posix()}"', encoding="utf8")
+        with self.assertRaisesRegex(ConfigError, "skill_link_target"):
+            load_config(project_root=self.project)
+        config = self.root / "user.toml"
+        for target in ("relative", "//server/share", self.root.as_posix() + "/../other", 1):
+            config.write_text("[roles]\nskill_link_target = " + json.dumps(target), encoding="utf8")
+            with self.assertRaisesRegex(ConfigError, "skill_link_target"):
+                load_config(config_path=config)
 
     def test_client_health_uses_the_same_scoped_names_and_integrity_as_sync(self):
         create_role("review", scope="user", **self.roots)
