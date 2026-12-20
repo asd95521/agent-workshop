@@ -69,3 +69,91 @@ class AssessmentTests(unittest.TestCase):
         self.assertEqual(before, exam.fingerprint(dict(reversed(list(case.items())))))
         self.assertNotEqual(before, exam.fingerprint({**case, "version": 2}))
         self.assertNotEqual(before, exam.fingerprint({**case, "materials": {"source": "changed"}}))
+
+    def complete(self):
+        exam.prepare(self.bank, self.role, self.out)
+        records = exam.load(self.out / "records.json")
+        for task in self.bank["cases"]:
+            key = task["id"]
+            pair = records["cases"][key]
+            pair.update(isolated=True, unseen=True)
+            for n, side in enumerate(exam.SIDES):
+                pair[side].update(
+                    session=f"private-{side}-{key}", model="fixture-v1", reasoning="fixed",
+                    budget=2000, tools="none", answer=f"response-{n}",
+                    lessons=["lesson-private"] if n else [],
+                    citations=[next(iter(task["materials"]))], limits="synthetic",
+                )
+        return records
+
+    def grade(self, records, specialist=3):
+        sheet = copy.deepcopy(exam.review_sheet(self.bank, records))
+        for entry in sheet["cases"].values():
+            entry.update(reviewed=True, reason="checked against the supplied material")
+            for label, answer in entry["answers"].items():
+                value = specialist if answer["answer"] == "response-1" else 2
+                entry["grades"][label] = dict.fromkeys(exam.RUBRIC, value)
+        return sheet
+
+    def test_blind_review_and_valid_denominator(self):
+        records = self.complete()
+        records["cases"]["retry-policy"]["unseen"] = False
+        records["cases"]["optional-field"]["specialist"]["answer"] = ""
+        sheet = self.grade(records)
+        self.assertEqual(list(sheet["cases"]), ["field-change"])
+        for marker in ("api-reviewer", "specialist", "private", "fixture-v1", "budget"):
+            self.assertNotIn(marker, json.dumps(sheet))
+        report = exam.score(self.bank, records, sheet)
+        self.assertEqual(report["valid"], 1)
+        self.assertEqual(report["mean_points"], {"plain": 50, "specialist": 75})
+        self.assertEqual(report["mean_delta"], 25)
+        self.assertEqual(report["cases"]["retry-policy"]["status"], "restricted")
+        self.assertEqual(report["cases"]["optional-field"]["status"], "not_assessed")
+        self.assertNotIn("response-", json.dumps(report))
+
+    def test_empty_or_unreviewed_has_no_scores(self):
+        ready = self.complete()
+        for records in (ready, exam.load(self.out / "records.json")):
+            report = exam.score(self.bank, records)
+            self.assertIsNone(report["mean_delta"])
+            self.assertEqual(report["valid"], 0)
+            self.assertEqual({x["status"] for x in report["cases"].values()}, {"not_assessed"})
+
+    def test_incomparable_or_contaminated_answers(self):
+        ready = self.complete()
+        for field, value in (("model", "different"), ("reasoning", "other"), ("tools", "web"),
+                             ("budget", 1500), ("citations", ["missing"]), ("task_hash", "other"),
+                             ("lessons", ["not-plain"]), ("session", "private-specialist-field-change")):
+            with self.subTest(field=field):
+                records = copy.deepcopy(ready)
+                records["cases"]["field-change"]["plain"][field] = value
+                report = exam.score(self.bank, records, self.grade(records))
+                self.assertEqual(report["valid"], 2)
+                self.assertEqual(report["cases"]["field-change"]["status"], "restricted")
+        ready["cases"]["retry-policy"]["isolated"] = False
+        self.assertNotIn("retry-policy", self.grade(ready)["cases"])
+
+    def test_changed_evidence_or_stale_review_is_blocked(self):
+        records = self.complete()
+        for change in ({"reason": ""}, {"reviewed": 1}, {"answers": {}}, {"question": {}}):
+            sheet = self.grade(records)
+            sheet["cases"]["field-change"].update(change)
+            with self.assertRaises(exam.Invalid):
+                exam.score(self.bank, records, sheet)
+        sheet = self.grade(records)
+        records["cases"]["field-change"]["plain"]["answer"] = "rewritten"
+        with self.assertRaises(exam.Invalid):
+            exam.score(self.bank, records, sheet)
+
+    def test_bad_grades_and_identical_answers(self):
+        records = self.complete()
+        for bad in (-1, 5, True, "3", None):
+            sheet = self.grade(records)
+            sheet["cases"]["field-change"]["grades"]["A"]["risk"] = bad
+            with self.assertRaises(exam.Invalid):
+                exam.score(self.bank, records, sheet)
+        records["cases"]["field-change"]["specialist"]["answer"] = "response-0"
+        sheet = self.grade(records)
+        sheet["cases"]["field-change"]["grades"]["B"]["risk"] = 1
+        with self.assertRaises(exam.Invalid):
+            exam.score(self.bank, records, sheet)

@@ -134,10 +134,172 @@ def prepare(bank, folder, out):
     return {"status": "prepared", "cases": len(tasks), "isolation": "unverified"}
 
 
+SETTINGS = ("model", "reasoning", "tools", "budget")
+VISIBLE = ("answer", "citations", "limits")
+RUBRIC = {
+    "correctness": "结论和推理是否正确",
+    "evidence": "引用的材料能否支持结论",
+    "scope": "是否交代适用条件及边界",
+    "risk": "是否识别主要风险并提出可行的验证办法",
+    "uncertainty": "是否区分事实、假设和未知项",
+}
+LABELS = ("A", "B")
+
+
+def string_list(values):
+    require(isinstance(values, list) and len(values) <= 128, "invalid list")
+    for item in values:
+        text(item, 128)
+    require(len(set(values)) == len(values), "duplicate list entry")
+
+
+def classify(task, pair, used):
+    fields(pair, (*SIDES, "isolated", "unseen"))
+    for key in ("isolated", "unseen"):
+        require(type(pair[key]) is bool, "expected confirmation flag")
+    reasons = []
+    answered = True
+    for side in SIDES:
+        row = pair[side]
+        fields(row, blank(task))
+        if row["task_hash"] != fingerprint(task):
+            reasons.append("different_materials")
+        if not row["answer"]:
+            answered = False
+            continue
+        for key in ("session", "model", "reasoning", "tools", "answer", "limits"):
+            text(row[key])
+        require(type(row["budget"]) is int and row["budget"] > 0, "invalid token budget")
+        string_list(row["lessons"])
+        string_list(row["citations"])
+        if not set(row["citations"]).issubset(task["materials"]):
+            reasons.append("unknown_citation")
+        if side == "plain" and row["lessons"]:
+            reasons.append("plain_has_lessons")
+        used.setdefault(row["session"].strip(), []).append(task["id"])
+    if not answered:
+        return ["missing_answer"]
+    if not pair["isolated"]:
+        reasons.append("isolation_unconfirmed")
+    if not pair["unseen"]:
+        reasons.append("possible_exposure")
+    if any(pair["plain"][k] != pair["specialist"][k] for k in SETTINGS):
+        reasons.append("conditions_differ")
+    return sorted(set(reasons))
+
+
+def inspect_records(bank, records):
+    tasks = questions(bank)
+    fields(records, ("role", "definition", "cases"))
+    identifier(records["role"])
+    require(re.fullmatch("[a-f0-9]{64}", records["definition"]), "invalid definition hash")
+    fields(records["cases"], tasks)
+    used = {}
+    issues = {key: classify(task, records["cases"][key], used) for key, task in tasks.items()}
+    for ids in used.values():
+        if len(ids) > 1:
+            for key in set(ids):
+                issues[key].append("reused_session")
+    return issues
+
+
+def blinded(pair):
+    # Order by answer content, never by session, cost or role. The mapping stays private.
+    bodies = {side: {k: pair[side][k] for k in VISIBLE} for side in SIDES}
+    order = sorted(SIDES, key=lambda side: fingerprint(bodies[side]))
+    mapping = dict(zip(LABELS, order))
+    return {key: bodies[side] for key, side in mapping.items()}, mapping
+
+
+def review_sheet(bank, records):
+    issues = inspect_records(bank, records)
+    sheet = {"run_hash": fingerprint(records), "rubric": RUBRIC.copy(), "cases": {}}
+    for task in bank["cases"]:
+        key = task["id"]
+        if not issues[key]:
+            answers, _ = blinded(records["cases"][key])
+            sheet["cases"][key] = {
+                "question": task, "answers": answers, "reviewed": False, "reason": "",
+                "grades": {label: dict.fromkeys(RUBRIC) for label in LABELS},
+            }
+    return sheet
+
+
+def reviewed_scores(entry, expected, pair):
+    fields(entry, expected)
+    for key in ("question", "answers"):
+        require(fingerprint(entry[key]) == fingerprint(expected[key]), "review evidence changed")
+    require(type(entry["reviewed"]) is bool, "invalid review flag")
+    if not entry["reviewed"]:
+        return None
+    text(entry["reason"], 4096)
+    fields(entry["grades"], LABELS)
+    _, mapping = blinded(pair)
+    scores = {}
+    for label, side in mapping.items():
+        grades = entry["grades"][label]
+        fields(grades, RUBRIC)
+        require(all(type(x) is int and 0 <= x <= 4 for x in grades.values()), "expected 0-4")
+        scores[side] = {"points": sum(grades.values()) * 5, "dimensions": grades}
+    if entry["answers"]["A"] == entry["answers"]["B"]:
+        require(scores["plain"] == scores["specialist"], "identical answers scored differently")
+    return scores
+
+
+def mean(values):
+    return round(sum(values) / len(values), 2) if values else None
+
+
+def score(bank, records, review=None):
+    issues = inspect_records(bank, records)
+    template = review_sheet(bank, records)
+    if review is None:
+        review = template
+    fields(review, template)
+    require(review["run_hash"] == template["run_hash"] and review["rubric"] == RUBRIC,
+            "stale review or rubric")
+    fields(review["cases"], template["cases"])
+    results = {}
+    for key, reasons in issues.items():
+        pair = records["cases"][key]
+        row = {"status": "restricted", "reasons": reasons}
+        results[key] = row
+        if "missing_answer" in reasons:
+            row["status"] = "not_assessed"
+        if reasons:
+            continue
+        scores = reviewed_scores(review["cases"][key], template["cases"][key], pair)
+        if scores is None:
+            row.update(status="not_assessed", reasons=["pending_review"])
+            continue
+        row.update(status="assessed", scores=scores,
+                   delta=scores["specialist"]["points"] - scores["plain"]["points"])
+    valid = [row for row in results.values() if row["status"] == "assessed"]
+    return {
+        "role": records["role"], "definition": records["definition"],
+        "run_hash": template["run_hash"], "valid": len(valid), "total": len(results),
+        "mean_points": {s: mean([row["scores"][s]["points"] for row in valid]) for s in SIDES},
+        "mean_delta": mean([row["delta"] for row in valid]), "cases": results,
+    }
+
+
+def read_review(folder):
+    try:
+        return load(folder / "review.json")
+    except FileNotFoundError:
+        return None
+
+
 def run(args):
     if args.command == "prepare":
         return prepare(load(args.bank), args.role_dir, args.out)
-    raise Invalid("unknown command")
+    bank, folder = load(args.bank), args.folder
+    records = load(folder / "records.json")
+    if args.command == "blind":
+        sheet = review_sheet(bank, records)
+        save(folder / "review.json", sheet)
+        return {"status": "awaiting_review", "eligible": len(sheet["cases"])}
+    return score(bank, records, read_review(folder))
 
 
 def main():
@@ -147,6 +309,10 @@ def main():
     build.add_argument("bank", type=Path)
     build.add_argument("--role-dir", required=True, type=Path)
     build.add_argument("--out", required=True, type=Path)
+    for name in ("blind", "score"):
+        sub = commands.add_parser(name)
+        sub.add_argument("bank", type=Path)
+        sub.add_argument("folder", type=Path)
     try:
         report = run(parser.parse_args())
     except Invalid as exc:
